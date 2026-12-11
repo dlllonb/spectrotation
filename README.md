@@ -108,3 +108,6 @@ used and a note says so).
 Photos are never part of the repo. Tests that need them read the folder from `SPECTROTATION_DATA` and are skipped
 otherwise (`$env:SPECTROTATION_DATA="...\upenn12-10"; pytest`, about 3 min). The small fixtures in `tests/fixtures/` are
 built from the 12-10 analysis by `make_fixtures_1210.py`.
+
+## License
+MIT; see [`LICENSE`](LICENSE).
