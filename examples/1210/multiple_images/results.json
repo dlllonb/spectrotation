@@ -1,0 +1,360 @@
+{
+ "mode": "multiple images",
+ "reference": "IMG_7586",
+ "factor": 1.1936568426555583,
+ "factor_sys": 0.021452245743458616,
+ "orders": [
+  -20,
+  -19,
+  -18,
+  16,
+  18,
+  19,
+  20,
+  21
+ ],
+ "zero_deg": 0.2028557886654248,
+ "zero_err_deg": 0.0309508386964378,
+ "sigma_single_deg": 0.0014573658443799095,
+ "geometry_budget": {
+  "Focal length": 0.005074576638388756,
+  "Beam pitch": 0.0010125231834168524,
+  "Lens distortion": 0.000313892680238792,
+  "Grid tilt (horizontal)": 0.01675408706019782,
+  "Screen-plane orientation": 0.01913552079629674,
+  "Target depth": 0.0168515808219262,
+  "Total": 0.030947026116165812
+ },
+ "photos": {
+  "IMG_7581": {
+   "setting": "Set 1",
+   "single": 0.0213338217403443,
+   "single_err": 0.005542721094375033,
+   "delta": -0.17914578055370242,
+   "combined": 0.023710008111722386,
+   "crosscheck": -0.002376186371378087,
+   "flags": [],
+   "lit": true,
+   "image_rot": -0.21383858679079795,
+   "image_rot_err": 0.0016242057253442813
+  },
+  "IMG_7582": {
+   "setting": "Set 1",
+   "single": 0.023576606528218053,
+   "single_err": 0.005940343485124179,
+   "delta": -0.18076208617745732,
+   "combined": 0.022093702487967493,
+   "crosscheck": 0.00148290404025056,
+   "flags": [],
+   "lit": true,
+   "image_rot": -0.21576790105841565,
+   "image_rot_err": 0.0023883676527983156
+  },
+  "IMG_7583": {
+   "setting": "Set 1",
+   "single": 0.022960896997056085,
+   "single_err": 0.007145649026396894,
+   "delta": -0.18150969070927472,
+   "combined": 0.021346097956150084,
+   "crosscheck": 0.001614799040906001,
+   "flags": [
+    "re-saved at lower resolution"
+   ],
+   "lit": true,
+   "image_rot": -0.21666028432341977,
+   "image_rot_err": 0.004265925382501297
+  },
+  "IMG_7584": {
+   "setting": "Set 1",
+   "single": 0.021743823717741487,
+   "single_err": 0.004606299428102228,
+   "delta": null,
+   "combined": 0.021743823717741487,
+   "crosscheck": null,
+   "flags": [
+    "weak spectrum compared with the other photos",
+    "too few outer orders to compare with the reference (single-image value used)"
+   ],
+   "lit": false,
+   "image_rot": null,
+   "image_rot_err": null
+  },
+  "IMG_7585": {
+   "setting": "Set 1",
+   "single": 0.02695835618578995,
+   "single_err": 0.006332640809770093,
+   "delta": -0.18898649461774716,
+   "combined": 0.013869294047677644,
+   "crosscheck": 0.013089062138112305,
+   "flags": [
+    "re-saved at lower resolution",
+    "single and multiple-image values disagree"
+   ],
+   "lit": false,
+   "image_rot": -0.22558502246996173,
+   "image_rot_err": 0.004965522051783076
+  },
+  "IMG_7586": {
+   "setting": "Set 2",
+   "single": 0.20228808299253903,
+   "single_err": 0.005407799944527544,
+   "delta": 0.0,
+   "combined": 0.2028557886654248,
+   "crosscheck": -0.0005677056728857766,
+   "flags": [],
+   "lit": false,
+   "image_rot": 0.0,
+   "image_rot_err": 0.0
+  },
+  "IMG_7587": {
+   "setting": "Set 2",
+   "single": 0.20362330467270612,
+   "single_err": 0.006072804781446902,
+   "delta": 0.001030326701233046,
+   "combined": 0.20388611536665785,
+   "crosscheck": -0.0002628106939517316,
+   "flags": [],
+   "lit": false,
+   "image_rot": 0.0012298565170975545,
+   "image_rot_err": 0.0017508009942502705
+  },
+  "IMG_7588": {
+   "setting": "Set 2",
+   "single": 0.2037848459724736,
+   "single_err": 0.004979920136942844,
+   "delta": 0.002347971989572929,
+   "combined": 0.20520376065499774,
+   "crosscheck": -0.0014189146825241417,
+   "flags": [],
+   "lit": true,
+   "image_rot": 0.002802672831717312,
+   "image_rot_err": 0.0028825283245720278
+  },
+  "IMG_7589": {
+   "setting": "Set 2",
+   "single": 0.20338193938107418,
+   "single_err": 0.004869939284668006,
+   "delta": 0.001576309973925734,
+   "combined": 0.20443209863935055,
+   "crosscheck": -0.0010501592582763675,
+   "flags": [],
+   "lit": true,
+   "image_rot": 0.001881573186522657,
+   "image_rot_err": 0.0018499304867087888
+  },
+  "IMG_7590": {
+   "setting": "Set 3",
+   "single": -0.20615528324861868,
+   "single_err": 0.007270276422288351,
+   "delta": -0.417890625059425,
+   "combined": -0.21503483639400017,
+   "crosscheck": 0.008879553145381497,
+   "flags": [
+    "re-saved at lower resolution",
+    "single and multiple-image values disagree"
+   ],
+   "lit": true,
+   "image_rot": -0.49881800408379096,
+   "image_rot_err": 0.007292155577259028
+  },
+  "IMG_7592": {
+   "setting": "Set 3",
+   "single": -0.20161312559559652,
+   "single_err": 0.004461395712642929,
+   "delta": -0.40492129802448174,
+   "combined": -0.20206550935905693,
+   "crosscheck": 0.00045238376346040665,
+   "flags": [],
+   "lit": false,
+   "image_rot": -0.4833370781238932,
+   "image_rot_err": 0.003574473573087933
+  },
+  "IMG_7593": {
+   "setting": "Set 3",
+   "single": -0.1979421712095472,
+   "single_err": 0.004488277772664941,
+   "delta": -0.40438016909485447,
+   "combined": -0.20152438042942966,
+   "crosscheck": 0.0035822092198824484,
+   "flags": [],
+   "lit": false,
+   "image_rot": -0.48269115587428474,
+   "image_rot_err": 0.003526844873813769
+  },
+  "IMG_7594": {
+   "setting": "Set 4",
+   "single": 0.02352375040570723,
+   "single_err": 0.005810345449187347,
+   "delta": -0.17949031791514022,
+   "combined": 0.023365470750284584,
+   "crosscheck": 0.00015827965542264746,
+   "flags": [],
+   "lit": false,
+   "image_rot": -0.21424984616982867,
+   "image_rot_err": 0.0019399649653791692
+  }
+ },
+ "settings": {
+  "Set 1": {
+   "theta": 0.02290185529984494,
+   "theta_err": 0.030967989499079435,
+   "n": 2,
+   "photos": [
+    "IMG_7581",
+    "IMG_7582"
+   ],
+   "rotation": 0.0,
+   "rotation_err": 0.0,
+   "budget": {}
+  },
+  "Set 2": {
+   "theta": 0.20409444083160774,
+   "theta_err": 0.03095941528540232,
+   "n": 4,
+   "photos": [
+    "IMG_7586",
+    "IMG_7587",
+    "IMG_7588",
+    "IMG_7589"
+   ],
+   "rotation": 0.18119258553176282,
+   "rotation_err": 0.004267931741984009,
+   "budget": {
+    "Photo-to-photo scatter": 0.0008100827872288031,
+    "Flagged photos (in vs out)": 5.495280112156516e-05,
+    "Centroid method": 0.0017862654485190563,
+    "Order selection": 0.0011707411995072498,
+    "Left vs right orders": 0.000396239053014624,
+    "Camera registration": 0.0003740528026274905,
+    "Lighting (lit vs unlit)": 0.0014469776311328085,
+    "Image-to-grid conversion": 0.0032563696137933086,
+    "Total": 0.004267931741984009
+   }
+  },
+  "Set 3": {
+   "theta": -0.2017949448942433,
+   "theta_err": 0.030967989499079435,
+   "n": 2,
+   "photos": [
+    "IMG_7592",
+    "IMG_7593"
+   ],
+   "rotation": -0.2246968001940882,
+   "rotation_err": 0.005673882218353267,
+   "budget": {
+    "Photo-to-photo scatter": 0.0009354030305448636,
+    "Flagged photos (in vs out)": 0.0008060397422174995,
+    "Centroid method": 0.0027717198912980356,
+    "Order selection": 0.0020502407158966085,
+    "Left vs right orders": 4.7376911776089066e-05,
+    "Camera registration": 0.0006157263779823789,
+    "Lighting (lit vs unlit)": 0.0014469776311328085,
+    "Image-to-grid conversion": 0.004038221709355485,
+    "Total": 0.005673882218353267
+   }
+  },
+  "Set 4": {
+   "theta": 0.023365470750284584,
+   "theta_err": 0.030985130808458383,
+   "n": 1,
+   "photos": [
+    "IMG_7594"
+   ],
+   "rotation": 0.00046361545043966074,
+   "rotation_err": 0.005670512500287066,
+   "budget": {
+    "Photo-to-photo scatter": 0.0011456300643439717,
+    "Flagged photos (in vs out)": 0.0006858033594019412,
+    "Centroid method": 0.005063163774455899,
+    "Order selection": 0.0014370800292240334,
+    "Left vs right orders": 0.00034442518569213835,
+    "Camera registration": 0.0006772360815006657,
+    "Lighting (lit vs unlit)": 0.0014469776311328085,
+    "Image-to-grid conversion": 8.332036660695256e-06,
+    "Total": 0.005670512500287066
+   }
+  }
+ },
+ "notes": [],
+ "encoder_comparison": {
+  "pairs": [
+   {
+    "settings": [
+     "Set 2",
+     "Set 1"
+    ],
+    "measured": 0.18119258553176282,
+    "encoder": 0.18089999999997985,
+    "difference": 0.00029258553178296287,
+    "error": 0.004267931741984009,
+    "pull": 0.06855440749081669
+   },
+   {
+    "settings": [
+     "Set 3",
+     "Set 1"
+    ],
+    "measured": -0.2246968001940882,
+    "encoder": -0.219600000000014,
+    "difference": -0.005096800194074186,
+    "error": 0.005673882218353267,
+    "pull": -0.8982915044636637
+   },
+   {
+    "settings": [
+     "Set 4",
+     "Set 1"
+    ],
+    "measured": 0.00046361545043966074,
+    "encoder": 0.00889999999998281,
+    "difference": -0.00843638454954315,
+    "error": 0.005670512500287066,
+    "pull": -1.487764033518322
+   },
+   {
+    "settings": [
+     "Set 3",
+     "Set 2"
+    ],
+    "measured": -0.405889385725851,
+    "encoder": -0.40049999999999386,
+    "difference": -0.005389385725857121,
+    "error": 0.007099871884899053,
+    "pull": -0.759082109258898
+   },
+   {
+    "settings": [
+     "Set 4",
+     "Set 2"
+    ],
+    "measured": -0.18072897008132316,
+    "encoder": -0.17199999999999704,
+    "difference": -0.008728970081326115,
+    "error": 0.007097179254474733,
+    "pull": -1.2299210388158854
+   },
+   {
+    "settings": [
+     "Set 4",
+     "Set 3"
+    ],
+    "measured": 0.22516041564452785,
+    "encoder": 0.22849999999999682,
+    "difference": -0.0033395843554689664,
+    "error": 0.008021698787891333,
+    "pull": -0.4163188426508899
+   }
+  ],
+  "chi2": 3.025069153208716,
+  "dof": 3,
+  "zero_offset": {
+   "Set 1": 165.70410185529983,
+   "Set 2": 165.7043944408316,
+   "Set 3": 165.69900505510577,
+   "Set 4": 165.6956654707503
+  },
+  "zero_offset_mean": 165.70079170549687,
+  "zero_offset_err": 0.0309508386964378,
+  "note": "comparison only; encoder values are not used in the analysis"
+ }
+}

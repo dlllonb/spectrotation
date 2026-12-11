@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -209,7 +210,7 @@ def calibrate(
         board_normal=nrm.tolist(),
         screen_offset_mm=float(screen_offset_mm),
         alt_normals={f"board {b}": boards[b]["normal"].tolist() for b in use} if len(use) > 1 else {},
-        reference_photo=str(reference_photo),
+        reference_photo=Path(reference_photo).name,  # the name only: no local paths in saved files
     )
     ref = load(reference_photo, full_size=size)
     spots = sp.detect(ref, channel)

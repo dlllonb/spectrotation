@@ -1,0 +1,30 @@
+{
+ "mode": "single image",
+ "photo": "IMG_7588",
+ "theta_deg": 0.2037848459724736,
+ "stat_err_deg": 0.004979920136942844,
+ "geometry_err_deg": 0.03153587559679353,
+ "geometry_budget": {
+  "Focal length": 0.0052661627206833095,
+  "Beam pitch": 0.0010301875699413598,
+  "Lens distortion": 0.00034881798836697286,
+  "Grid tilt (horizontal)": 0.017419152414674677,
+  "Screen-plane orientation": 0.01975709954195287,
+  "Target depth": 0.016487151551470375,
+  "Total": 0.03153587559679353
+ },
+ "flags": [],
+ "describe": {
+  "grid_to_screen_m": 2.4050398305236635,
+  "grid_to_0th_m": 2.4050622238882315,
+  "beam_yaw_deg": -0.24724896598305857,
+  "camera_yaw_deg": 30.697410115929976,
+  "camera_to_screen_m": 4.54951687057017,
+  "camera_to_grid_m": 3.6693286422717235,
+  "lambda_over_d": 0.02611700237284476,
+  "psi_deg": 0.4032818719748967,
+  "grid_vertical_tilt_deg": 0.8275850301052249
+ },
+ "n_orders": 44,
+ "n_saturated": 25
+}

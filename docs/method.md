@@ -70,8 +70,9 @@ E0 = encoder + θ is given per setting.
 
 ## Validation (12-10 data)
 - With the 12-10 spot settings (`Options(positions="fit", weights="distance", sigma=(0.3, 2.0))`) the rotations
-  reproduce the blind result (+0.1809 / −0.2261 / +0.0003 ± 0.0039 / 0.0055 / 0.0042°). With the package defaults:
-  +0.1814 / −0.2250 / +0.0005 ± 0.0043 / 0.0057 / 0.0057°. Encoder (comparison only): +0.1809 / −0.2196 / +0.0089°.
+  reproduce the blind result (+0.1809 / −0.2261 / +0.0003 ± 0.0039 / 0.0055 / 0.0042°). With the package defaults
+  (calibration from boards A and B, as in 12-10): +0.1814 / −0.2250 / +0.0005 ± 0.0043 / 0.0057 / 0.0057°; with all
+  three boards (the worked example in `examples/`): +0.1812 / −0.2247 / +0.0005°. Encoder (comparison only): +0.1809 / −0.2196 / +0.0089°.
 - The single-image angles alone give the same rotations within 0.003° (+0.1813 / −0.2223 / +0.0010), and the
   image-to-grid factor implied by the data (1.200 ± 0.004) agrees with the model's (1.192 ± 0.021).
 - The single-image scatter between photos of one setting is 0.0015° (0.0033° with the 12-10 spot settings).

@@ -7,7 +7,8 @@ Measure the rotation angle of a wire grid from photos of its laser diffraction s
 - **Multiple images:** several photos add precise photo-to-photo rotations from comparing the spectra directly. The
   common zero is the average of the single-image values, and each photo is cross-checked against it.
 
-How it works: [`docs/method.md`](docs/method.md). The standard plots: [`docs/plots.md`](docs/plots.md).
+How it works: [`docs/method.md`](docs/method.md). A full worked example with all outputs: [`examples/`](examples/README.md).
+The standard plots: [`docs/plots.md`](docs/plots.md).
 
 ## Install
 ```

@@ -128,7 +128,7 @@ def single_photo(res, photo, targets, cal, geometry=None):
         rms = float(np.sqrt(np.mean(along**2 + across**2)))
         g = geometry["Total"] if geometry else None
         rows = [
-            ("Photo", res.photo, False),
+            ("Photo", res.photo.replace("IMG_", "").replace("_", " "), False),
             ("Grid angle vs chord", f"${res.theta_deg:+.4f}^\\circ$", True),
             ("  statistical (fit)", f"$\\pm{res.stat_err_deg:.4f}^\\circ$", False),
         ]

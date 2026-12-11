@@ -41,6 +41,19 @@ def _csv(path):
         return [r for r in csv.reader(fh) if r and not r[0].startswith("#")]
 
 
+def _finite(o):
+    """NaN / inf -> None, so results.json is valid JSON for any reader."""
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    if isinstance(o, np.ndarray):
+        return _finite(o.tolist())
+    if isinstance(o, (float, np.floating)):
+        return float(o) if np.isfinite(o) else None
+    return o
+
+
 def _json_default(o):
     if hasattr(o, "tolist"):
         return o.tolist()
@@ -103,7 +116,7 @@ def cmd_measure(a):
             n_orders=len(res.orders),
             n_saturated=res.n_saturated,
         )
-        json.dump(summary, open(out / "results.json", "w"), indent=1, default=_json_default)
+        json.dump(_finite(summary), open(out / "results.json", "w"), indent=1, default=_json_default, allow_nan=False)
         plots.save(plots.single_photo(res, ph, tg[names[0]], cal, geo), out / f"m1_single_photo_{names[0]}.png")
         plots.save(plots.budget(geo, "Grid angle vs chord (absolute)"), out / "m6_budget_absolute.png")
         print(
@@ -143,7 +156,7 @@ def cmd_measure(a):
         notes=res.notes,
         encoder_comparison=report,
     )
-    json.dump(summary, open(out / "results.json", "w"), indent=1, default=_json_default)
+    json.dump(_finite(summary), open(out / "results.json", "w"), indent=1, default=_json_default, allow_nan=False)
     with open(out / "photos.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(
@@ -166,7 +179,7 @@ def cmd_measure(a):
                     f"{p['combined']:.5f}",
                     f"{p['single']:.5f}",
                     f"{p['single_err']:.5f}",
-                    f"{p['crosscheck']:+.5f}",
+                    f"{p['crosscheck']:+.5f}" if np.isfinite(p["crosscheck"]) else "",
                     int(p["lit"]),
                     "; ".join(p["flags"]),
                 ]
