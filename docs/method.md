@@ -54,7 +54,7 @@ camera photographs the screen from a fixed position.
 |---|---|
 | Photo-to-photo scatter | pooled scatter of the image rotations within settings, × √(1/n + 1/n₁) |
 | Flagged photos (in vs out) | inverse-variance mean of all photos minus the unflagged mean |
-| Centroid method | largest change from: unclipped spots only, clipped line fit, the other position method |
+| Centroid method | largest change from: unsaturated spots only (independent of how saturated spots are centred), a line fit with 3σ clipping |
 | Order selection | jackknife over the order list |
 | Left vs right orders | half the difference of the two halves of the spectrum |
 | Camera registration | full homography H instead of H_rot |

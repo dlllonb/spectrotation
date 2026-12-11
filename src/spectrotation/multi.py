@@ -216,14 +216,10 @@ def analyse(
     x0 = spots[ref].x0
     P = {n: pairs(tabs[n], tabs[ref], regs[n].H_rot) for n in names}
     P_h = {n: pairs(tabs[n], tabs[ref], regs[n].H) for n in names}
-    alt = "core" if options.positions == "fit" else "fit"  # the other method, for the budget
-    tabs_alt = {n: order_table(spots[n], alt) for n in names}
-    P_alt = {n: pairs(tabs_alt[n], tabs_alt[ref], regs[n].H_rot) for n in names}
     orders = choose_orders([P[n] for n in good], tabs[ref], x0)
     R = {n: rotation(P[n], orders, tabs[ref], x0) for n in names}
     for n in names:
         R[n]["camera_h"] = rotation(P_h[n], orders, tabs[ref], x0)["rot"]
-        R[n]["positions_alt"] = rotation(P_alt[n], orders, tabs_alt[ref], x0)["rot"]
 
     # ---- conversion and the combination
     F, F_sys, _ = conversion(cal, singles[ref], spots[ref], options)
@@ -287,7 +283,7 @@ def analyse(
     )
     variant = {
         k: means(lambda n, k=k: R[n][k])
-        for k in ("unclipped", "clipped_fit", "positions_alt", "left", "right", "camera_h")
+        for k in ("unclipped", "clipped_fit", "left", "right", "camera_h")
     }
     nj = len(orders)
     jk = [
@@ -313,7 +309,7 @@ def analyse(
                 if (ns > 1 or n1 > 1 or np.isfinite(sig_rot))
                 else sr,
                 "Flagged photos (in vs out)": abs(allw[L] - v),
-                "Centroid method": max(abs(variant[k][L] - v) for k in ("unclipped", "clipped_fit", "positions_alt")),
+                "Centroid method": max(abs(variant[k][L] - v) for k in ("unclipped", "clipped_fit")),
                 "Order selection": float(
                     np.sqrt((nj - 1) / nj * np.sum((np.array([j[L] for j in jk]) - np.mean([j[L] for j in jk])) ** 2))
                 ),
