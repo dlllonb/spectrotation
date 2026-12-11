@@ -20,11 +20,47 @@ HALF_WINDOW = (16, 10)  # spot fit window half sizes (full-frame px)
 
 # ================================================================== the row
 def find_row(photo: Photo, channel: str = "green", band_px: float = 250.0) -> dict:
+    """Locate the 0th order (glow peak) and seed positions of the spots. Two searches: the band search around the 0th
+    (_find_row_band, v0.1) and the RANSAC row search (_find_row_ransac, robust to a speckled glow and any row angle);
+    the one whose seeds get more consistent order numbers wins (ties: the band search)."""
+    sig = photo.laser(channel)
+    k = 1.0 / photo.scale[0]
+    Z = photo.to_full(_glow_peak(sig, k, photo.scale[1], band_px))
+    band = _find_row_band(photo, channel, band_px)
+    robust = _find_row_ransac(photo, sig, Z, k)
+    if robust is None:
+        return band
+    return robust if _n_numbered(robust) > _n_numbered(band) else band
+
+
+def _n_numbered(row) -> int:
+    """How many seeds of a row candidate get a consistent order number (0 if numbering fails): picks the real row."""
+    try:
+        return int(np.sum(index_orders(row["seeds"][:, 0], row["x0"]) != NONE))
+    except (ValueError, np.linalg.LinAlgError):
+        return 0
+
+
+def _glow_peak(sig, k, scale_y: float, band_px: float = 250.0, step: int = 4):
+    """Native-pixel 0th estimate: peak of the heavily smoothed laser signal, coarse (step x step binned) over the whole
+    photo, then refined at full resolution in a band of +-band_px (full frame) around it (as the v0.1 search)."""
+    small = sig[: sig.shape[0] // step * step, : sig.shape[1] // step * step]
+    small = small.reshape(small.shape[0] // step, step, small.shape[1] // step, step).mean(axis=(1, 3))
+    yz, xz = np.unravel_index(np.argmax(ndi.gaussian_filter(small, 25 * k / step)), small.shape)
+    yz = (yz + 0.5) * step
+    y_lo = int(max(0, yz - band_px / scale_y))
+    y_hi = int(min(sig.shape[0], yz + band_px / scale_y))
+    yz, xz = np.unravel_index(np.argmax(ndi.gaussian_filter(sig[y_lo:y_hi], 25 * k)), (y_hi - y_lo, sig.shape[1]))
+    return np.array([float(xz), float(yz + y_lo)])
+
+
+def _find_row_band(photo: Photo, channel: str = "green", band_px: float = 250.0) -> dict:
     """Locate the 0th order and seed positions of the spots.
 
     0th = peak of the heavily smoothed laser signal (searched over the whole photo). Spots = local maxima of a
     difference of Gaussians, within `band_px` (full-frame) of the 0th's height, kept if they lie on a quadratic grown
     outward from the 0th. Returns x0, y0 (full frame), seeds (N, 2) sorted by x, and the quadratic (in x - x0).
+    Fallback: a search over all directions when few spots are found (tilted rows). (The v0.1 row search.)
     """
     sx, sy = photo.scale
     k = 1.0 / sx
@@ -54,11 +90,68 @@ def find_row(photo: Photo, channel: str = "green", band_px: float = 250.0) -> di
         keep = (np.abs(r) < (25 if it < 2 else 6)) & (np.abs(X[:, 0] - Z[0]) < 900 + 900 * it)
         c = np.polyfit(X[keep, 0] - Z[0], X[keep, 1], 2)
     xy = X[keep]
+    out = dict(x0=float(Z[0]), y0=float(np.polyval(c, 0.0)), seeds=xy[np.argsort(xy[:, 0])], quad=c)
     if len(xy) < MIN_SEEDS:  # the row is tilted in the image (camera rolled or oblique): search all directions
         tilted = _find_tilted_row(photo, sig, Z, k)
         if tilted is not None:
-            return tilted
-    return dict(x0=float(Z[0]), y0=float(np.polyval(c, 0.0)), seeds=xy[np.argsort(xy[:, 0])], quad=c)
+            out = tilted
+    return out
+
+
+def _find_row_ransac(
+    photo: Photo, sig, Z, k, glow_px: float = 600.0, tol_px: float = 6.0, n_top: int = 80, through_px: float = 150.0
+):
+    """Row search robust to a speckled 0th glow (12-11 data, where speckle peaks near the 0th steer the band search's
+    first line fit) and to any row angle. The row direction comes from a RANSAC line through the strongest spot
+    candidates outside `glow_px` of the glow peak (any angle; the line must pass within `through_px` of the glow
+    peak); the row is then grown along that direction, as a line first, then a quadratic (curved rows, wide lenses).
+    Candidates inside `glow_px` are kept only if at least half as strong as the typical row spot. Clipped pixels
+    are filled with the image maximum first (a saturated spot
+    is a hole in the laser signal, the colour difference), and the peak filter is sized for elongated, speckled spots
+    (one peak per spot, orders >= 61 px apart). None if fewer than MIN_SEEDS spots are found."""
+    cl = photo.clipped()
+    lab, n = ndi.label(cl)
+    if n:  # fill small clipped blobs only (spot cores), not large clipped areas (daylight, lamps)
+        size = ndi.sum(cl, lab, np.arange(1, n + 1))
+        small = np.r_[False, size < 3000 * k * k]
+        sig = np.where(small[lab], sig.max(), sig)
+    dog = ndi.gaussian_filter(sig, 3 * k) - ndi.gaussian_filter(sig, 15 * k)
+    noise = 1.4826 * np.median(np.abs(dog - np.median(dog)))
+    pk = (dog == ndi.maximum_filter(dog, max(3, int(61 * k) | 1))) & (dog > max(5.0, 6.0 * noise))
+    y, x = np.nonzero(pk)
+    val = dog[y, x]
+    X = photo.to_full(np.c_[x, y]) - Z
+    far = np.hypot(*X.T) > glow_px
+    C = X[far][np.argsort(val[far])[::-1][:n_top]]
+    best, best_n = None, 0
+    for i in range(len(C)):
+        d = C[i + 1 :] - C[i]
+        L = np.hypot(*d.T)
+        for u in d[L > 50] / L[L > 50, None]:
+            if abs(C[i] @ np.r_[-u[1], u[0]]) > through_px:  # the row passes (near) the 0th
+                continue
+            n = int(np.sum(np.abs((C - C[i]) @ np.r_[-u[1], u[0]]) < tol_px))
+            if n > best_n:
+                best, best_n = (C[i], u), n
+    if best is None or best_n < 3:
+        return None
+    p, u = best
+    u = u if u[0] >= 0 else -u
+    U = np.c_[X @ u, X @ np.r_[-u[1], u[0]]]  # along, across the row (origin at the glow peak)
+    on_line = far & (np.abs(U[:, 1] - p @ np.r_[-u[1], u[0]]) < tol_px)
+    strong = far | (val > 0.5 * np.median(val[on_line]))
+    c = np.r_[0.0, 0.0, p @ np.r_[-u[1], u[0]]]
+    for it in range(6):
+        keep = strong & (np.abs(U[:, 1] - np.polyval(c, U[:, 0])) < (25 if it < 2 else tol_px))
+        keep &= np.abs(U[:, 0]) < 900 + 900 * it
+        if keep.sum() < 3:
+            return None
+        c = np.r_[0.0, np.polyfit(U[keep, 0], U[keep, 1], 1)] if it < 3 else np.polyfit(U[keep, 0], U[keep, 1], 2)
+    if keep.sum() < MIN_SEEDS:
+        return None
+    xy = X[keep] + Z
+    y0 = Z + np.polyval(c, 0.0) * np.r_[-u[1], u[0]]
+    return dict(x0=float(Z[0]), y0=float(y0[1]), seeds=xy[np.argsort(xy[:, 0])], quad=None)
 
 
 def _find_tilted_row(photo: Photo, sig, Z, k, reach_px: float = 2500.0):
@@ -208,14 +301,18 @@ def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: fl
     d = x - x0
     m = np.full(len(x), NONE)
     sides, walks, first = {}, {}, {}
+    ga = np.diff(np.sort(x))  # rough step from all gaps: scale the windows to the pattern (never below the defaults)
+    s0 = float(np.median(ga[ga > 0.5 * np.median(ga)])) if len(ga) > 2 else 100.0
+    inner_px, seed_px, reach = max(inner_px, 0.7 * s0), max(seed_px, 6 * s0), max(1000.0, 10 * s0)
     g = []
     for sgn in (+1, -1):
-        q = np.sort(sgn * d[(sgn * d > inner_px) & (sgn * d < 1000)])
+        q = np.sort(sgn * d[(sgn * d > inner_px) & (sgn * d < reach)])
         g += list(np.diff(q))
     g = np.array(g)
     if len(g) < 2:
         raise ValueError("too few spots near the 0th to number the orders")
-    step0 = float(np.percentile(g, 20))
+    gg = g[g > 0.5 * np.median(g)]  # an extra (ghost) spot splits a gap into two short ones: leave those out
+    step0 = float(np.percentile(gg if len(gg) >= 2 else g, 20))
     step = float(np.median(g / np.maximum(1, np.round(g / step0))))
     for sgn in (+1, -1):
         idx = np.where((sgn * d > inner_px) & (sgn * d < seed_px))[0]
@@ -225,11 +322,18 @@ def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: fl
             idx = idx[np.argsort(sgn * d[idx])][:4]
         if len(idx) < 2:
             raise ValueError("too few spots near the 0th to number the orders")
-        rel, cur, last = [0], 0, d[idx[0]]
+        rel, cur, last, use = [0], 0, d[idx[0]], [idx[0]]
         for k in idx[1:]:
-            cur += max(1, int(round(sgn * (d[k] - last) / step)))
+            n = int(round(sgn * (d[k] - last) / step))
+            if n < 1:  # closer than half a step to the previous seed: not an order, leave it out
+                continue
+            cur += n
             rel.append(cur)
+            use.append(k)
             last = d[k]
+        idx = np.array(use)
+        if len(idx) < 2:
+            raise ValueError("too few spots near the 0th to number the orders")
         sides[sgn], walks[sgn] = idx, np.array(rel)
         first[sgn] = max(1, int(round(sgn * d[idx[0]] / step)))
     best = None
@@ -252,13 +356,18 @@ def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: fl
         for k in out:
             lab = np.where((m != NONE) & (sgn * m > 0))[0]
             lab = lab[np.argsort(sgn * m[lab])][-8:]
-            c = np.polyfit(m[lab], x[lab], 1 if len(lab) < 4 else (2 if len(lab) < 7 else 3))
             cand = sgn * m[lab][-1] + np.arange(1, 6)
-            xp = np.polyval(c, sgn * cand)
-            stp = np.abs(np.polyval(np.polyder(c), sgn * cand))
+            f = _order_curve(m[m != NONE], x[m != NONE], x0)  # physics prior: grating equation seen in projection
+            if f is not None:
+                xp, stp = f(sgn * cand), np.abs(f(sgn * cand + 0.5) - f(sgn * cand - 0.5))
+            else:
+                c = np.polyfit(m[lab], x[lab], 1 if len(lab) < 4 else (2 if len(lab) < 7 else 3))
+                xp = np.polyval(c, sgn * cand)
+                stp = np.abs(np.polyval(np.polyder(c), sgn * cand))
             j = int(np.argmin(np.abs(xp - x[k])))
             if abs(xp[j] - x[k]) < tol * stp[j]:
                 m[k] = sgn * cand[j]
+    m = _clean_orders(x, m, x0, tol)
     ok = m != NONE  # the saturated orders next to the 0th
     lab_c = np.polyfit(np.r_[0, m[ok]], np.r_[x0, x[ok]], min(5, ok.sum() // 4))
     for mm in (-2, -1, 1, 2):
@@ -270,6 +379,55 @@ def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: fl
         if len(near):
             m[near[np.argmin(np.abs(x[near] - xp))]] = mm
     return m
+
+
+def _clean_orders(x, m, x0, tol, n_iter: int = 2):
+    """Check the numbering against the grating curve (_order_curve) fitted to all numbered spots: un-number spots more
+    than `tol` of a step off it, then give unnumbered spots the free order they land within `tol` of (the closest spot
+    per order). No change if the curve can't be fitted."""
+    m = m.copy()
+    for _ in range(n_iter):
+        ok = m != NONE
+        f = _order_curve(m[ok], x[ok], x0)
+        if f is None:
+            return m
+        stp = lambda mm, f=f: np.abs(f(mm + 0.5) - f(mm - 0.5))  # noqa: E731
+        bad = ok & (np.abs(x - f(np.where(ok, m, 0))) > tol * stp(np.where(ok, m, 0)))
+        m[bad] = NONE
+        ok = m != NONE
+        lo, hi = int(m[ok].min()) - 3, int(m[ok].max()) + 3
+        for mm in range(lo, hi + 1):
+            if abs(mm) < 3 or np.any(m == mm):  # the 0th and +-1, +-2 are handled by index_orders
+                continue
+            xp = f(np.r_[float(mm)])[0]
+            free = np.where((m == NONE) & (np.abs(x - xp) < tol * stp(np.r_[float(mm)])[0]))[0]
+            if len(free):
+                m[free[np.argmin(np.abs(x[free] - xp))]] = mm
+    return m
+
+
+def _order_curve(m, x, x0, s0: float = 0.0266):
+    """Spot position along the image x-axis vs order: x(m) = (a + b t) / (1 + c t), t = tan(asin(m s)) (the grating
+    equation on a flat screen, seen through a perspective camera: a 1-D projective map of t), through (0, x0) loosely.
+    Fitted to the numbered spots (s = lambda/d free, from s0). Returns f(m), or None with too few spots / no fit."""
+    m, x = np.asarray(m, float), np.asarray(x, float)
+    if len(m) < 6 or np.ptp(m) < 6:
+        return None
+    sc = max(np.ptp(x), 1.0)
+
+    def model(p, mm):
+        t = np.tan(np.arcsin(np.clip(mm * p[3], -0.95, 0.95)))
+        return p[0] + p[1] * t / (1 + p[2] * t)
+
+    b0 = np.polyfit(np.tan(np.arcsin(np.clip(m * s0, -0.95, 0.95))), x, 1)[0]
+    res = lambda p: np.r_[(model(p, m) - x) / sc, 0.1 * (model(p, np.r_[0.0]) - x0) / sc]  # noqa: E731
+    try:
+        sol = least_squares(res, [x0, b0, 0.0, s0], x_scale=[sc, abs(b0) + 1, 0.1, s0])
+    except ValueError:
+        return None
+    if not sol.success or abs(sol.x[2] * np.tan(np.arcsin(min(0.95, np.max(np.abs(m)) * sol.x[3])))) > 0.8:
+        return None
+    return lambda mm: model(sol.x, np.asarray(mm, float))
 
 
 def zeroth(x, m) -> float:

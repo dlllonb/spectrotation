@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectrotation"
-version = "0.1.2"
+version = "0.1.3"
 description = "Wire-grid rotation angle from photos of its laser diffraction spectrum"
 readme = "README.md"
 requires-python = ">=3.10"
