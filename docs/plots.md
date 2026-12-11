@@ -14,8 +14,8 @@ everywhere. Colours: navy for results, grey for totals, red for flagged photos, 
 
 ### m1: single-image result (`m1_single_photo_<photo>.png`)
 Did this photo work, and what does it say?
-- **(a)** The photo re-projected face-on onto the screen: position along the screen from the 0th order (m) vs height
-  (mm), with the spot centroids (circles), the model (blue curve), the 0th order (×, not used in the fit) and the
+- **(a)** The photo re-projected face-on onto the screen, on axes along and across the spectrum (so a rolled
+  camera still gives a level view): distance from the 0th order (m) vs across (mm), with the spot centroids (circles), the model (blue curve), the 0th order (×, not used in the fit) and the
   targets with their chord (red).
 - **(b)** Model − centroid per order, along and across the spectrum (mm). A few mm is normal; a trend or a jump means a
   misnumbered order or a bad fit.

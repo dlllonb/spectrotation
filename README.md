@@ -28,6 +28,9 @@ Or with pip into an existing environment (Python ≥ 3.10): `pip install -e .[te
 4. For several photos: which grid setting each photo belongs to (`settings.csv`). Optional, comparison only: encoder
    readings per setting (`encoder.csv`).
 
+Without ChArUco boards, a screen plane known another way (FARO, or another target bundle) can be used:
+`calibrate.from_plane(reference_photo, f_px=..., plane_point_mm=..., plane_normal=...)` (camera frame, mm).
+
 File formats (examples for the 12-10 data in [`examples/`](examples/)):
 ```
 targets.json   {"IMG_7588": [[xA, yA], [xB, yB]], ..., "*": [[...], [...]], "depth_mm": 0}

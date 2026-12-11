@@ -30,6 +30,7 @@ class Options:
 class SingleResult:
     """One photo measured on its own: grid angle vs the chord (deg) with its fit error, the model fit,
     the orders and positions used, the fitted geometry, target separation, saturated-spot count and flags."""
+
     photo: str
     theta_deg: float  # grid angle vs the chord (see README for the convention)
     stat_err_deg: float  # fit uncertainty of this photo (the pooled photo scatter is usually larger)

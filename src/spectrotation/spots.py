@@ -14,6 +14,7 @@ from scipy.optimize import least_squares
 from .io import Photo
 
 NONE = 10**6  # "no order" label
+MIN_SEEDS = 8  # fewer spots than this from find_row's horizontal search triggers the tilted-row search
 HALF_WINDOW = (16, 10)  # spot fit window half sizes (full-frame px)
 
 
@@ -53,7 +54,39 @@ def find_row(photo: Photo, channel: str = "green", band_px: float = 250.0) -> di
         keep = (np.abs(r) < (25 if it < 2 else 6)) & (np.abs(X[:, 0] - Z[0]) < 900 + 900 * it)
         c = np.polyfit(X[keep, 0] - Z[0], X[keep, 1], 2)
     xy = X[keep]
+    if len(xy) < MIN_SEEDS:  # the row is tilted in the image (camera rolled or oblique): search all directions
+        tilted = _find_tilted_row(photo, sig, Z, k)
+        if tilted is not None:
+            return tilted
     return dict(x0=float(Z[0]), y0=float(np.polyval(c, 0.0)), seeds=xy[np.argsort(xy[:, 0])], quad=c)
+
+
+def _find_tilted_row(photo: Photo, sig, Z, k, reach_px: float = 2500.0):
+    """Fallback of find_row for a row at any angle in the image: spot candidates (difference-of-Gaussian peaks) over
+    the whole photo; the direction through the 0th with the most candidates near it; then the same quadratic growth as
+    find_row, in coordinates rotated to that direction. None if fewer than MIN_SEEDS spots are found."""
+    dog = ndi.gaussian_filter(sig, 2 * k) - ndi.gaussian_filter(sig, 15 * k)
+    pk = (dog == ndi.maximum_filter(dog, max(3, int(41 * k) | 1))) & (dog > 5)
+    y, x = np.nonzero(pk)
+    X = photo.to_full(np.c_[x, y]) - Z
+    X = X[np.hypot(*X.T) < reach_px]
+    if len(X) < MIN_SEEDS:
+        return None
+    angles = np.radians(np.arange(-60.0, 60.01, 0.25))
+    counts = [np.sum(np.abs(-np.sin(a) * X[:, 0] + np.cos(a) * X[:, 1]) < 8) for a in angles]
+    a = angles[int(np.argmax(counts))]
+    ca, sa = np.cos(a), np.sin(a)
+    U = np.c_[ca * X[:, 0] + sa * X[:, 1], -sa * X[:, 0] + ca * X[:, 1]]  # along, across the row
+    c = np.r_[0.0, 0.0, 0.0]
+    for it in range(6):
+        keep = (np.abs(U[:, 1] - np.polyval(c, U[:, 0])) < (25 if it < 2 else 6)) & (np.abs(U[:, 0]) < 900 + 900 * it)
+        if keep.sum() < 3:
+            return None
+        c = np.polyfit(U[keep, 0], U[keep, 1], 2)
+    if keep.sum() < MIN_SEEDS:
+        return None
+    xy = X[keep] + Z
+    return dict(x0=float(Z[0]), y0=float(Z[1]), seeds=xy[np.argsort(xy[:, 0])], quad=None)
 
 
 def _robust_poly(x, y, deg, n_iter=5):
@@ -144,8 +177,11 @@ def detect(photo: Photo, channel: str = "green") -> Spots:
     rows = []
     for x, y in row["seeds"]:
         xn, yn = photo.to_native([x, y])
-        p, *_ = fit_spot(sig, clipped, xn, yn, hx, hy)
-        p, ncl, rms, core = fit_spot(sig, clipped, p[1], p[2], hx, hy)
+        try:
+            p, *_ = fit_spot(sig, clipped, xn, yn, hx, hy)
+            p, ncl, rms, core = fit_spot(sig, clipped, p[1], p[2], hx, hy)
+        except (ValueError, IndexError):  # no fittable spot here (edge of the photo, or nothing above background)
+            continue
         X = photo.to_full([p[1], p[2]])
         C = photo.to_full(core) if core is not None else (np.nan, np.nan)
         rows.append([X[0], X[1], p[0], abs(p[3]) * photo.scale[0], abs(p[4]) * photo.scale[1], ncl, rms, C[0], C[1]])

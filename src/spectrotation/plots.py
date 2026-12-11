@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import textwrap
 from pathlib import Path
 
 import numpy as np
@@ -31,13 +32,17 @@ def _screen(model, px):
     return u, -v  # (along, up), mm
 
 
-def _rectify(model, img, u_rng, h_rng, mm_per_px=1.0):
+def _rectify(model, img, u_rng, h_rng, mm_per_px=1.0, angle=0.0):
+    """The photo re-projected onto the screen plane, on axes turned by `angle` (rad) from the screen's (along, up)."""
     import cv2
 
     uu = np.arange(u_rng[0], u_rng[1], mm_per_px)
     hh = np.arange(h_rng[1], h_rng[0], -mm_per_px)
     U, Hh = np.meshgrid(uu, hh)
-    P = model.d * model.n[None, :] + U.reshape(-1, 1) * model.h[None, :] - Hh.reshape(-1, 1) * model.v[None, :]
+    up = -model.v
+    e1 = np.cos(angle) * model.h + np.sin(angle) * up
+    e2 = -np.sin(angle) * model.h + np.cos(angle) * up
+    P = model.d * model.n[None, :] + U.reshape(-1, 1) * e1[None, :] + Hh.reshape(-1, 1) * e2[None, :]
     q = model.project(P).astype(np.float32).reshape(U.shape + (2,))
     return cv2.remap(img, q[..., 0], q[..., 1], cv2.INTER_LINEAR)
 
@@ -61,19 +66,25 @@ def single_photo(res, photo, targets, cal, geometry=None):
     """m1: face-on screen view with centroids, model and chord; model - centroid per order; the result."""
     S = Model(cal)
     p, anc, orders, pix = res.fit.params, res.fit.anchor, res.orders, res.pix
-    zu, zh = _screen(S, S.predict(p, [0.0], anc))
+    u_raw, h_raw = _screen(S, pix)
+    ang = np.arctan2(np.polyfit(u_raw, h_raw, 1)[0], 1.0)  # the spectrum's direction on the screen
+    ca, sa = np.cos(ang), np.sin(ang)
+
+    def scr(px):  # screen coordinates along / across the spectrum (so a rolled camera still gives a level view)
+        u, h = _screen(S, px)
+        return u * ca + h * sa, -u * sa + h * ca
+
+    zu, zh = scr(S.predict(p, [0.0], anc))
     u0, h0 = zu[0], zh[0]
-    cu, ch = _screen(S, pix)
+    cu, ch = scr(pix)
     mf = np.linspace(orders.min() - 0.5, orders.max() + 0.5, 1500)
-    mu, mh = _screen(S, S.predict(p, mf, anc))
-    gu, gh = _screen(S, targets.pix) if targets.pix is not None else (np.array([]), np.array([]))
+    mu, mh = scr(S.predict(p, mf, anc))
+    gu, gh = scr(targets.pix) if targets.pix is not None else (np.array([]), np.array([]))
     allu = np.r_[mu, gu]
     U0, U1, H0, H1 = allu.min() - 150, allu.max() + 150, h0 - 110, h0 + 110
-    face = _rectify(S, _stretch(photo.rgb), (U0, U1), (H0, H1)) if not photo.resaved else None
-    pu, ph = _screen(S, S.predict(p, orders, anc))
-    ang = np.arctan2(np.polyfit(cu, ch, 1)[0], 1.0)
-    du, dh = pu - cu, ph - ch
-    along, across = du * np.cos(ang) + dh * np.sin(ang), -du * np.sin(ang) + dh * np.cos(ang)
+    face = _rectify(S, _stretch(photo.rgb), (U0, U1), (H0, H1), angle=ang) if not photo.resaved else None
+    pu, ph = scr(S.predict(p, orders, anc))
+    along, across = pu - cu, ph - ch
     with style.context():
         fig = plt.figure(figsize=(7.4, 4.6))
         gs = fig.add_gridspec(2, 2, height_ratios=[1, 1.15], hspace=0.36, wspace=0.28)
@@ -100,8 +111,8 @@ def single_photo(res, photo, targets, cal, geometry=None):
             ax.plot(X(gu), Y(gh), "D", ms=4.5, color=style.TRUE, label="Targets and chord", zorder=4)
         ax.set_xlim(X(U0), X(U1))
         ax.set_ylim(Y(H0), Y(H1))
-        ax.set_xlabel("Position on screen rel. to 0th order (m)", labelpad=1)
-        ax.set_ylabel("Height (mm)")
+        ax.set_xlabel("Along the spectrum from the 0th order (m)", labelpad=1)
+        ax.set_ylabel("Across (mm)")
         ax.legend(
             loc="lower right",
             fontsize=7.5,
@@ -140,7 +151,7 @@ def single_photo(res, photo, targets, cal, geometry=None):
             ("Saturated spots", f"{res.n_saturated} of {len(orders)}", False),
             ("Orders used", f"{len(orders)} (${orders.min()}$ to ${orders.max():+d}$)", False),
             ("Fit rms", f"{rms:.2f} mm", False),
-            ("Flags", ", ".join(res.flags) or "none", False),
+            ("Flags", textwrap.fill(", ".join(res.flags), 34) if res.flags else "none", False),
         ]
         _table(ac, rows)
         ac.text(-0.05, 1.0, "(c)", transform=ac.transAxes, va="top", ha="right")
@@ -307,6 +318,9 @@ def rotations(multi, encoder=None):
                     color=style.MAIN,
                 )
         lim = max(0.008, 1.3 * np.max([multi.settings[L]["rotation_err"] for L in labels]))
+        if encoder and first in encoder:  # keep every encoder line inside the residual panel
+            enc_res = [-(encoder[L] - encoder[first]) - multi.settings[L]["rotation"] for L in labels if L in encoder]
+            lim = max(lim, 1.25 * np.max(np.abs(enc_res)))
         lo = -2 * lim
         for x, v, col in res_all:
             if v > lo + 0.06 * 3 * lim:

@@ -217,3 +217,40 @@ def calibrate(
     fit = fit_reference(spots, Model(cal))
     cal.start = [float(v) for v in fit.params]
     return cal, dict(boards=boards, legacy=legacy, screen_boards=use, reference_fit=fit, reference_spots=spots)
+
+
+def from_plane(
+    reference_photo,
+    *,
+    f_px: float,
+    plane_point_mm,
+    plane_normal,
+    size=None,
+    screen_offset_mm: float = 0.0,
+    alt_normals: dict | None = None,
+    channel: str = "green",
+) -> tuple[Calibration, dict]:
+    """Calibration without ChArUco boards, from a screen plane known some other way (e.g. FARO points tied to the
+    camera, or a bundle adjustment of other targets). plane_point_mm / plane_normal: a point on the screen plane and
+    its normal, in the camera frame (x right, y down, z forward; mm). The normal may point either way. alt_normals:
+    other estimates of the normal, used for the screen-orientation systematic. The diffraction model is fitted to the
+    reference photo exactly as in `calibrate`."""
+    if size is None:
+        ph = load(reference_photo)
+        size = (ph.rgb.shape[1], ph.rgb.shape[0])
+    n = np.asarray(plane_normal, float)
+    n = n / np.linalg.norm(n) * (1 if n[2] > 0 else -1)  # as from the boards: pointing away from the camera
+    cal = Calibration(
+        f_px=float(f_px),
+        size=tuple(size),
+        board_point=[float(v) for v in plane_point_mm],
+        board_normal=n.tolist(),
+        screen_offset_mm=float(screen_offset_mm),
+        alt_normals={k: [float(x) for x in v] for k, v in (alt_normals or {}).items()},
+        reference_photo=Path(reference_photo).name,
+    )
+    ref = load(reference_photo, full_size=size)
+    spots = sp.detect(ref, channel)
+    fit = fit_reference(spots, Model(cal))
+    cal.start = [float(v) for v in fit.params]
+    return cal, dict(boards={}, reference_fit=fit, reference_spots=spots)

@@ -281,10 +281,7 @@ def analyse(
         use=[n for n in names if np.isfinite(R[n]["rot"])],
         weights=lambda n: 1 / (R[n]["err"] ** 2 + sr**2),
     )
-    variant = {
-        k: means(lambda n, k=k: R[n][k])
-        for k in ("unclipped", "clipped_fit", "left", "right", "camera_h")
-    }
+    variant = {k: means(lambda n, k=k: R[n][k]) for k in ("unclipped", "clipped_fit", "left", "right", "camera_h")}
     nj = len(orders)
     jk = [
         means(lambda n, i=i: R[n]["jackknife"][i] if len(R[n]["jackknife"]) == nj else R[n]["rot"]) for i in range(nj)

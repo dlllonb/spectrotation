@@ -13,7 +13,9 @@ camera photographs the screen from a fixed position.
   starting point for every later photo.
 
 ## 2. Spots (`spots.py`)
-- The row is found from a 4× downsampled search for the laser glow, then spots are fitted along it (2-D Gaussian plus
+- The 0th order is taken as the brightest laser glow (true when the laser passes through the grid; not in a reflection
+  setup where a neighbouring order or a stray reflection is brighter). The row is searched near-horizontally from it;
+  if that finds fewer than 8 spots, in every direction. Spots are fitted along it (2-D Gaussian plus
   a plane, two passes, clipped pixels masked).
 - **Saturated spots** are teardrop-shaped: the Gaussian centre lands on the halo or tail. Their position is the centroid
   of the clipped core instead (the default; `Options(positions="fit")` keeps the Gaussian centres).

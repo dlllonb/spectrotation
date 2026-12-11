@@ -110,6 +110,7 @@ def rotation_model(src, dst, keep, f_px, size, wts=None):
 class Registration:
     """One photo registered to the reference: full homography H, camera-rotation model H_rot and its
     angles (deg), focal-length change (ppm), patches used, and the rms of each model (px)."""
+
     H: np.ndarray  # photo -> reference pixels, full homography
     H_rot: np.ndarray  # photo -> reference pixels, camera-rotation model (used)
     angles_deg: np.ndarray  # camera tilt, pan, roll vs the reference

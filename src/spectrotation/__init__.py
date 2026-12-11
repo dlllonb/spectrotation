@@ -4,4 +4,4 @@ One photo gives the grid angle relative to the chord between two fixed reference
 Several photos add precise photo-to-photo rotations from direct comparison (multiple images).
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"

@@ -208,6 +208,7 @@ class Model:
 class Fit:
     """A model fit to one photo: params (du, dv, L, theta, psi, s, tv), covariance, pixel residuals, anchor
     (the 0th-order pixel position) and whether the optimiser converged."""
+
     params: np.ndarray
     cov: np.ndarray
     resid_px: np.ndarray
