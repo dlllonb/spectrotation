@@ -1,0 +1,181 @@
+"""Camera motion between photos, from the static scene.
+
+Patches on a regular grid are phase-correlated against the reference photo (high-passed log intensity, so room
+lights on/off mostly cancel); patches with laser light are dropped. A homography is fitted robustly per photo; patches
+that are noisy in most photos are dropped; then a pure camera-rotation model H = K' R K^-1 (3 angles + a focal-length
+scale for focus breathing) is fitted. If the camera only rotated, the screen and the scene map with the same H, so
+spot positions can be moved into the reference photo's pixels with it.
+"""
+
+from __future__ import annotations
+
+import warnings
+from dataclasses import dataclass
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage as ndi
+from scipy.optimize import least_squares
+from skimage.registration import phase_cross_correlation
+
+from .io import load
+
+HW, STEP = 112, 160  # patch half width and grid step, full-frame px
+LASER_MAX = 8.0  # a patch with more laser signal than this is not used
+
+
+def apply_h(H, xy) -> np.ndarray:
+    """Apply a 3x3 homography to (N, 2) points."""
+    xy = np.atleast_2d(np.asarray(xy, float))
+    q = np.c_[xy, np.ones(len(xy))] @ np.asarray(H).T
+    return q[:, :2] / q[:, 2:]
+
+
+def full_frame_rgb(path, size) -> np.ndarray:
+    """RGB at the full-frame size (re-saved photos resampled: registration only, never for spot positions)."""
+    ph = load(path, full_size=size)
+    if ph.resaved:
+        return np.asarray(
+            Image.fromarray(np.clip(ph.rgb, 0, 255).astype(np.uint8)).resize(size, Image.LANCZOS), np.float32
+        )
+    return ph.rgb
+
+
+def prep(rgb, channel="green"):
+    """Grey, high-passed image for registration, with the laser spectrum masked out."""
+    g = np.log1p(ndi.gaussian_filter(rgb.mean(2), 1.2))
+    hp = g - ndi.gaussian_filter(g, 8)
+    r, gg, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    las = {"green": gg - 0.5 * (r + b), "red": r - 0.5 * (gg + b), "blue": b - 0.5 * (r + gg)}[channel]
+    return hp, ndi.maximum_filter(ndi.gaussian_filter(las, 3), 25)
+
+
+def _patch(hp, x, y):
+    p = hp[y - HW : y + HW, x - HW : x + HW]
+    return p / (p.std() + 1e-9)
+
+
+def fit_h(src, dst, w=None) -> np.ndarray:
+    """Weighted DLT homography src -> dst (normalised coordinates)."""
+
+    def norm(p):
+        m = p.mean(0)
+        s = np.sqrt(2) / np.sqrt(((p - m) ** 2).sum(1).mean())
+        return np.array([[s, 0, -s * m[0]], [0, s, -s * m[1]], [0, 0, 1]])
+
+    T1, T2 = norm(src), norm(dst)
+    a, b = apply_h(T1, src), apply_h(T2, dst)
+    w = np.ones(len(src)) if w is None else w
+    A = []
+    for (x, y), (u, v), wi in zip(a, b, w):
+        A.append(wi * np.array([-x, -y, -1, 0, 0, 0, u * x, u * y, u]))
+        A.append(wi * np.array([0, 0, 0, -x, -y, -1, v * x, v * y, v]))
+    Hn = np.linalg.svd(np.array(A))[2][-1].reshape(3, 3)
+    H = np.linalg.inv(T2) @ Hn @ T1
+    return H / H[2, 2]
+
+
+def robust_h(src, dst, n_iter=8):
+    """Homography from patch positions, refitted with outlying patches down-weighted."""
+    disp = src - dst
+    w = (np.hypot(*(disp - np.median(disp, 0)).T) < 4.0).astype(float)
+    for _ in range(n_iter):
+        H = fit_h(src, dst, np.sqrt(w))
+        r = np.hypot(*(apply_h(H, src) - dst).T)
+        s = 1.4826 * np.median(r[w > 0]) + 1e-3
+        w = np.where(r < 2.0 * s, 1.0, 2.0 * s / np.maximum(r, 1e-9)) * (r < 6 * s) * (w > 0)
+    return H, r, w > 0
+
+
+def rotation_model(src, dst, keep, f_px, size, wts=None):
+    """Camera-rotation homography K R K^-1 fitted to the patch positions; returns it with the angles."""
+    cx, cy = size[0] / 2, size[1] / 2
+
+    def H_of(p):
+        ax, ay, az, ds = p
+        Rx = np.array([[1, 0, 0], [0, np.cos(ax), -np.sin(ax)], [0, np.sin(ax), np.cos(ax)]])
+        Ry = np.array([[np.cos(ay), 0, np.sin(ay)], [0, 1, 0], [-np.sin(ay), 0, np.cos(ay)]])
+        Rz = np.array([[np.cos(az), -np.sin(az), 0], [np.sin(az), np.cos(az), 0], [0, 0, 1]])
+        K1 = np.array([[f_px, 0, cx], [0, f_px, cy], [0, 0, 1]])
+        K2 = np.array([[f_px * (1 + ds), 0, cx], [0, f_px * (1 + ds), cy], [0, 0, 1]])
+        return K2 @ Rz @ Ry @ Rx @ np.linalg.inv(K1)
+
+    wt = np.ones(len(src)) if wts is None else wts
+    fun = lambda p: ((apply_h(H_of(p), src[keep]) - dst[keep]) * np.sqrt(wt[keep])[:, None]).ravel()
+    sol = least_squares(fun, np.zeros(4), loss="huber", f_scale=0.3)
+    return H_of(sol.x), sol.x, np.hypot(*(apply_h(H_of(sol.x), src) - dst).T)
+
+
+@dataclass
+class Registration:
+    """One photo registered to the reference: full homography H, camera-rotation model H_rot and its
+    angles (deg), focal-length change (ppm), patches used, and the rms of each model (px)."""
+    H: np.ndarray  # photo -> reference pixels, full homography
+    H_rot: np.ndarray  # photo -> reference pixels, camera-rotation model (used)
+    angles_deg: np.ndarray  # camera tilt, pan, roll vs the reference
+    focal_ppm: float
+    n_patches: int
+    rms_h: float
+    rms_rot: float
+
+
+def register(paths, reference, f_px: float, size, channel: str = "green", min_good_frac: float = 2 / 3) -> dict:
+    """Registration of every photo to the reference photo: {name: Registration}. Photos are read one at a time."""
+    names = [p.stem for p in map(_P, paths)]
+    ref_name = _P(reference).stem
+    ref_hp, ref_las = prep(full_frame_rgb(reference, size), channel)
+    W, H = size
+    grid = [(x, y) for y in range(HW + 20, H - HW - 20, STEP) for x in range(HW + 20, W - HW - 20, STEP)]
+    tex = np.array([ref_hp[y - HW : y + HW, x - HW : x + HW].std() for x, y in grid])
+    las = np.array([ref_las[y - HW : y + HW, x - HW : x + HW].max() for x, y in grid])
+    cand = np.array([c for c, t, l in zip(grid, tex, las) if t > np.percentile(tex, 25) and l < LASER_MAX], float)
+    SRC = np.full((len(paths), len(cand), 2), np.nan)
+    for i, p in enumerate(paths):
+        if names[i] == ref_name:
+            SRC[i] = cand
+            continue
+        hp, lz = prep(full_frame_rgb(p, size), channel)
+        for j, (x, y) in enumerate(cand.astype(int)):
+            if lz[y - HW : y + HW, x - HW : x + HW].max() >= LASER_MAX:
+                continue
+            sh, _, _ = phase_cross_correlation(
+                _patch(ref_hp, x, y), _patch(hp, x, y), upsample_factor=50, normalization=None
+            )
+            SRC[i, j] = (x - sh[1], y - sh[0])
+    others = [i for i, n in enumerate(names) if n != ref_name]
+    R1 = np.full((len(paths), len(cand)), np.nan)
+    for i in others:
+        ok = np.isfinite(SRC[i, :, 0])
+        _, r, keep = robust_h(SRC[i, ok], cand[ok])
+        rr = np.full(len(cand), np.nan)
+        rr[ok] = np.where(keep, r, np.nan)
+        R1[i] = rr
+    with warnings.catch_warnings():  # a patch found in no photo gives NaN (rejected below)
+        warnings.simplefilter("ignore", RuntimeWarning)
+        psig = np.sqrt(np.nanmedian(R1[others] ** 2, axis=0))
+    good = (np.isfinite(R1[others]).sum(0) >= max(1, int(round(min_good_frac * len(others))))) & (psig < 0.6)
+    out = {}
+    for i, n in enumerate(names):
+        if n == ref_name:
+            out[n] = Registration(np.eye(3), np.eye(3), np.zeros(3), 0.0, int(good.sum()), 0.0, 0.0)
+            continue
+        ok = good & np.isfinite(SRC[i, :, 0])
+        src, dst = SRC[i, ok], cand[ok]
+        Hm, r, keep = robust_h(src, dst)
+        Hr, prm, rr = rotation_model(src, dst, keep, f_px, size, 1.0 / (psig[ok] ** 2 + 0.05**2))
+        out[n] = Registration(
+            Hm,
+            Hr,
+            np.degrees(prm[:3]),
+            float(prm[3] * 1e6),
+            int(keep.sum()),
+            float(np.sqrt(np.mean(r[keep] ** 2))),
+            float(np.sqrt(np.mean(rr[keep] ** 2))),
+        )
+    return out
+
+
+def _P(p):
+    from pathlib import Path
+
+    return Path(p)

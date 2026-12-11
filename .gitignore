@@ -1,0 +1,21 @@
+# photos and data are never committed
+*.JPG
+*.jpg
+*.jpeg
+*.CR2
+*.npz
+# outputs
+outputs/
+results/
+# python
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/
+.pytest_cache/
+# local
+.env
+.claude/
+spectrotation_out/
+# development notes and mock-ups (kept locally, not published)
+mockups/
+docs/BUILD_PLAN.md

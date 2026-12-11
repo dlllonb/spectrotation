@@ -1,0 +1,15 @@
+# conda env create -f environment.yml && conda activate spectrotation
+name: spectrotation
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy
+  - scipy
+  - matplotlib
+  - pillow
+  - scikit-image
+  - pip
+  - pip:
+      - opencv-contrib-python
+      - -e .[test]

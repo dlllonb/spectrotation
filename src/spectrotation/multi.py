@@ -1,0 +1,383 @@
+"""Multiple images: precise photo-to-photo rotations, combined with the single-image angles.
+
+Per photo (against a reference photo):
+  rotation in the image: the photo's spots are moved into the reference's pixels with the camera-rotation registration,
+  each order is paired with the same order in the reference, and dy = a + t (x - x0) is fitted by plain least squares
+  over a FIXED list of outer orders (the same for every photo; no per-photo clipping). image rotation = atan(t).
+  grid rotation: image rotation / conversion factor (the model: image rotation per grid rotation, from the reference
+  photo's fit).
+Combined: every photo's absolute angle is theta_i = Z + delta_i, with the common zero Z = mean over good photos of
+  (single-image angle - delta). Cross-check: c_i = single - combined; flagged when |c_i| > 3 sigma_single.
+Settings: photos taken at one grid setting are averaged; rotations are given w.r.t. the first setting, each with an
+  error budget (see `budget`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import spots as sp
+from .geometry import Calibration, Model, variants
+from .register import apply_h
+from .single import Options, SingleResult, geometry_budget, measure_spots
+
+OUTER_PX = 1500.0  # orders at least this far from the 0th (in the reference) are used for the rotation
+
+
+# ================================================================== pairs and the rotation estimator
+def order_table(spots: sp.Spots, positions: str = "fit"):
+    """{m: (x, y, clipped)} for every numbered spot."""
+    m = sp.index_orders(spots.x, spots.x0)
+    x, y = spots.x.copy(), spots.y.copy()
+    if positions == "core":
+        c = np.isfinite(spots.x_core)
+        x[c], y[c] = spots.x_core[c], spots.y_core[c]
+    return {int(k): (x[i], y[i], spots.n_clip[i] > 0) for i, k in enumerate(m) if k != sp.NONE}
+
+
+def pairs(tab, ref_tab, H):
+    """{m: (x_ref, dy)}: the photo's spot moved into the reference's pixels, minus the reference spot."""
+    out = {}
+    for k, (x, y, clip) in tab.items():
+        if k in ref_tab:
+            q = apply_h(H, [x, y])[0]
+            out[k] = (ref_tab[k][0], q[1] - ref_tab[k][1], clip or ref_tab[k][2])
+    return out
+
+
+def plain_fit(X, dY, x0):
+    """Least-squares line dY = a + t (X - x0). Returns (atan t in deg, its error in deg, coefficients)."""
+    A = np.c_[X - x0, np.ones(len(X))]
+    c, *_ = np.linalg.lstsq(A, dY, rcond=None)
+    r = dY - A @ c
+    cov = np.linalg.inv(A.T @ A) * (r @ r) / max(len(X) - 2, 1)
+    return float(np.degrees(np.arctan(c[0]))), float(np.degrees(np.sqrt(cov[0, 0]))), c
+
+
+def clipped_fit(X, dY, x0):
+    """As plain_fit with iterative 3-sigma clipping (a variant for the centroid-method term); deg."""
+    use = np.ones(len(X), bool)
+    for _ in range(6):
+        c = np.polyfit(X[use] - x0, dY[use], 1)
+        r = dY - np.polyval(c, X - x0)
+        use = np.abs(r) < max(3 * 1.4826 * np.median(np.abs(r[use])), 0.1)
+    return float(np.degrees(np.arctan(c[0])))
+
+
+def choose_orders(pair_sets, ref_tab, x0, outer_px=OUTER_PX):
+    """Outer orders present in every photo; orders whose scatter about the per-photo line is > 2x the median dropped."""
+    ms = sorted(k for k in ref_tab if abs(ref_tab[k][0] - x0) >= outer_px and all(k in p for p in pair_sets))
+    if len(ms) < 4:
+        raise RuntimeError("fewer than 4 outer orders common to all photos")
+    X = np.array([ref_tab[k][0] for k in ms])
+    R = []
+    for p in pair_sets:
+        y = np.array([p[k][1] for k in ms])
+        R.append(y - np.polyval(np.polyfit(X - x0, y, 1), X - x0))
+    rms = np.sqrt(np.mean(np.square(R), 0))
+    return [k for k, r in zip(ms, rms) if r < 2 * np.median(rms)]
+
+
+def rotation(p, orders, ref_tab, x0):
+    """Image rotation (deg) of one photo from its pairs over the fixed order list, with the variants."""
+    ms = [k for k in orders if k in p]
+    X = np.array([ref_tab[k][0] for k in ms])
+    dY = np.array([p[k][1] for k in ms])
+    rot, err, c = plain_fit(X, dY, x0)
+    out = dict(
+        rot=rot,
+        err=err,
+        n=len(ms),
+        jackknife=[plain_fit(np.delete(X, i), np.delete(dY, i), x0)[0] for i in range(len(ms))],
+    )
+    for side, sel in (("left", X < x0), ("right", X > x0)):
+        u, w = X[sel] - x0, dY[sel] - c[1]
+        out[side] = float(np.degrees(np.arctan((u @ w) / (u @ u)))) if sel.any() else rot
+    free = np.array([not p[k][2] for k in ms])
+    out["unclipped"] = plain_fit(X[free], dY[free], x0)[0] if free.sum() >= 4 else rot
+    allk = sorted(k for k in p if abs(ref_tab[k][0] - x0) >= OUTER_PX)
+    out["clipped_fit"] = clipped_fit(np.array([ref_tab[k][0] for k in allk]), np.array([p[k][1] for k in allk]), x0)
+    return out
+
+
+# ================================================================== conversion factor
+def conversion(cal: Calibration, ref: SingleResult, ref_spots: sp.Spots, options: Options):
+    """Image rotation per grid rotation at the reference photo, and its geometry systematic (pairs of variants)."""
+
+    def factor(model, params, anchor):
+        return model.image_rotation(params, anchor, ref.orders, 0.25, OUTER_PX) / 0.25
+
+    f0 = factor(Model(cal), ref.fit.params, ref.fit.anchor)
+    contrib = {}
+    for name, kws in variants(cal).items():
+        shifts = []
+        for kw in kws:
+            M = Model(cal, **kw)
+            r = measure_spots(ref_spots, _NoTargets(), cal, options=options, model=M, start=ref.fit.params)
+            shifts.append(abs(factor(M, r.fit.params, r.fit.anchor) - f0))
+        contrib[name] = max(shifts)
+    return f0, float(np.sqrt(sum(v**2 for v in contrib.values()))), contrib
+
+
+class _NoTargets:
+    """Stand-in when only the model fit is needed."""
+
+    pix = None
+    points_mm = None
+
+    def direction(self, model):
+        return model.h
+
+    def separation_m(self, model):
+        return float("nan")
+
+
+# ================================================================== the session
+@dataclass
+class MultiResult:
+    """Several photos combined. photos: per photo the setting, single-image and combined angles, relative
+    angle, cross-check, flags; settings: per setting the mean angle and the rotation w.r.t. the first setting with
+    its error budget; factor: image rotation per grid rotation; zero: the common zero Z."""
+    reference: str
+    factor: float
+    factor_sys: float
+    orders: list
+    photos: dict  # name -> dict(setting, single, delta, combined, crosscheck, flags, lit, rot...)
+    settings: dict  # label -> dict(theta, theta_err, n, rotation, rotation_err, budget)
+    zero: float
+    zero_err: float
+    sigma_single: float
+    sigma_rot_image: float
+    geometry: dict
+    notes: list = field(default_factory=list)
+
+
+def _pooled(values_by_group):
+    r, k = [], 0
+    for v in values_by_group:
+        if len(v) > 1:
+            r += list(np.array(v) - np.mean(v))
+            k += 1
+    return float(np.sqrt(np.sum(np.square(r)) / (len(r) - k))) if k else float("nan")
+
+
+def analyse(
+    names,
+    settings,
+    spots,
+    regs: dict,
+    singles: dict,
+    cal: Calibration,
+    targets,
+    *,
+    reference=None,
+    lit=None,
+    resaved=None,
+    options: Options = Options(),
+    rot_positions: str = "fit",
+    crosscheck_sigma: float = 3.0,
+) -> MultiResult:
+    """Combine photos. names: photo names in order; settings: name -> setting label (first label = zero);
+    spots / regs / singles: per photo; targets: the reference photo's Targets (for the geometry budget)."""
+    lit = lit or {n: False for n in names}
+    resaved = resaved or {n: False for n in names}
+    ref = reference or (cal.reference_photo and _stem(cal.reference_photo)) or names[0]
+    if ref not in names:
+        ref = names[0]
+    labels = list(dict.fromkeys(settings[n] for n in names))
+    notes = []
+
+    # ---- quality: single-photo flags, re-saved, weak spectrum compared with the other photos
+    n_ord = {n: len(singles[n].orders) for n in names}
+    flux = {}
+    for n in names:
+        s = spots[n]
+        sel = (s.n_clip == 0) & (np.abs(s.x - s.x0) > 1200)
+        flux[n] = float(np.median(2 * np.pi * s.amp[sel] * s.sig_x[sel] * s.sig_y[sel])) if sel.any() else 0.0
+    med_o, med_f = np.median(list(n_ord.values())), np.median(list(flux.values()))
+    flags = {n: list(singles[n].flags) for n in names}
+    for n in names:
+        if resaved[n] and "re-saved at lower resolution" not in flags[n]:
+            flags[n].append("re-saved at lower resolution")
+        if n_ord[n] < 0.8 * med_o or flux[n] < 0.7 * med_f:
+            flags[n].append("weak spectrum compared with the other photos")
+    good = [n for n in names if not flags[n]]
+    if ref not in good:
+        notes.append(f"reference photo {ref} is flagged")
+
+    # ---- rotations in the image
+    tabs = {n: order_table(spots[n], rot_positions) for n in names}
+    x0 = spots[ref].x0
+    P = {n: pairs(tabs[n], tabs[ref], regs[n].H_rot) for n in names}
+    P_h = {n: pairs(tabs[n], tabs[ref], regs[n].H) for n in names}
+    alt = "core" if rot_positions == "fit" else "fit"
+    tabs_alt = {n: order_table(spots[n], alt) for n in names}
+    P_alt = {n: pairs(tabs_alt[n], tabs_alt[ref], regs[n].H_rot) for n in names}
+    orders = choose_orders([P[n] for n in good], tabs[ref], x0)
+    R = {n: rotation(P[n], orders, tabs[ref], x0) for n in names}
+    for n in names:
+        R[n]["camera_h"] = rotation(P_h[n], orders, tabs[ref], x0)["rot"]
+        R[n]["positions_alt"] = rotation(P_alt[n], orders, tabs_alt[ref], x0)["rot"]
+
+    # ---- conversion and the combination
+    F, F_sys, _ = conversion(cal, singles[ref], spots[ref], options)
+    delta = {n: R[n]["rot"] / F for n in names}
+    groups = {L: [n for n in good if settings[n] == L] for L in labels}
+    sig1 = _pooled([[singles[n].theta_deg for n in g] for g in groups.values()])
+    if not np.isfinite(sig1):
+        sig1 = float(np.median([singles[n].stat_err_deg for n in good]))
+        notes.append("no setting has 2+ good photos: single-image error from the fits")
+    Z = float(np.mean([singles[n].theta_deg - delta[n] for n in good]))
+    photos = {}
+    for n in names:
+        comb = Z + delta[n]
+        c = singles[n].theta_deg - comb
+        f = list(flags[n])
+        if abs(c) > crosscheck_sigma * sig1:
+            f.append("single and multiple-image values disagree")
+        photos[n] = dict(
+            setting=settings[n],
+            single=singles[n].theta_deg,
+            single_err=singles[n].stat_err_deg,
+            delta=delta[n],
+            combined=comb,
+            crosscheck=c,
+            flags=f,
+            lit=bool(lit[n]),
+            image_rot=R[n]["rot"],
+            image_rot_err=R[n]["err"],
+        )
+    main = [n for n in names if not photos[n]["flags"]]
+    groups = {L: [n for n in main if settings[n] == L] for L in labels}
+    empty = [L for L in labels if not groups[L]]
+    if empty:
+        notes.append(f"settings with no unflagged photo (all photos used): {empty}")
+        for L in empty:
+            groups[L] = [n for n in names if settings[n] == L]
+    sig_rot = _pooled([[R[n]["rot"] for n in g] for g in groups.values()])
+    geo = geometry_budget(spots[ref], targets, cal, singles[ref], options=options)
+    zero_err = float(np.hypot(sig1 / np.sqrt(len(good)), geo["Total"]))
+
+    # ---- settings and their budgets
+    def means(val, use=None, weights=None):
+        out = {}
+        for L in labels:
+            g = groups[L] if use is None else [n for n in use if settings[n] == L]
+            v = np.array([val(n) for n in g])
+            w = np.ones(len(v)) if weights is None else np.array([weights(n) for n in g])
+            out[L] = float(np.sum(w * v) / np.sum(w)) if len(v) else float("nan")
+        return {L: out[L] - out[labels[0]] for L in labels}
+
+    main_rot = means(lambda n: R[n]["rot"])
+    sr = sig_rot if np.isfinite(sig_rot) else float(np.median([R[n]["err"] for n in main]))
+    allw = means(lambda n: R[n]["rot"], use=names, weights=lambda n: 1 / (R[n]["err"] ** 2 + sr**2))
+    variant = {
+        k: means(lambda n, k=k: R[n][k])
+        for k in ("unclipped", "clipped_fit", "positions_alt", "left", "right", "camera_h")
+    }
+    nj = len(orders)
+    jk = [
+        means(lambda n, i=i: R[n]["jackknife"][i] if len(R[n]["jackknife"]) == nj else R[n]["rot"]) for i in range(nj)
+    ]
+    lit_off = [
+        np.mean([R[n]["rot"] for n in g if lit[n]]) - np.mean([R[n]["rot"] for n in g if not lit[n]])
+        for g in groups.values()
+        if any(lit[n] for n in g) and not all(lit[n] for n in g)
+    ]
+    light = float(abs(np.mean(lit_off))) if lit_off else 0.0
+    mixed = any(lit[n] for n in main) and not all(lit[n] for n in main)
+    out_settings = {}
+    n1 = len(groups[labels[0]])
+    for L in labels:
+        ns = len(groups[L])
+        theta = float(np.mean([photos[n]["combined"] for n in groups[L]]))
+        entry = dict(theta=theta, theta_err=float(np.hypot(sig1 / np.sqrt(ns), zero_err)), n=ns, photos=groups[L])
+        if L != labels[0]:
+            v = main_rot[L]
+            b = {
+                "Photo-to-photo scatter": (sr * np.sqrt(1 / ns + 1 / n1))
+                if (ns > 1 or n1 > 1 or np.isfinite(sig_rot))
+                else sr,
+                "Flagged photos (in vs out)": abs(allw[L] - v),
+                "Centroid method": max(abs(variant[k][L] - v) for k in ("unclipped", "clipped_fit", "positions_alt")),
+                "Order selection": float(
+                    np.sqrt((nj - 1) / nj * np.sum((np.array([j[L] for j in jk]) - np.mean([j[L] for j in jk])) ** 2))
+                ),
+                "Left vs right orders": 0.5 * abs(variant["left"][L] - variant["right"][L]),
+                "Camera registration": abs(variant["camera_h"][L] - v),
+                "Lighting (lit vs unlit)": light if mixed else 0.0,
+            }
+            b = {k: float(x / F) for k, x in b.items()}
+            b["Image-to-grid conversion"] = float(abs(v / F) * F_sys / F)
+            b["Total"] = float(np.sqrt(sum(x**2 for x in b.values())))
+            entry.update(rotation=float(v / F), rotation_err=b["Total"], budget=b)
+        else:
+            entry.update(rotation=0.0, rotation_err=0.0, budget={})
+        out_settings[L] = entry
+    return MultiResult(
+        reference=ref,
+        factor=F,
+        factor_sys=F_sys,
+        orders=orders,
+        photos=photos,
+        settings=out_settings,
+        zero=Z,
+        zero_err=zero_err,
+        sigma_single=sig1,
+        sigma_rot_image=sig_rot,
+        geometry=geo,
+        notes=notes,
+    )
+
+
+def _stem(p):
+    from pathlib import Path
+
+    return Path(p).stem
+
+
+def measure(
+    paths,
+    settings,
+    targets,
+    cal: Calibration,
+    *,
+    reference=None,
+    options: Options = Options(),
+    rot_positions: str = "fit",
+) -> MultiResult:
+    """Several photos end to end. paths: photo files; settings: {photo name: setting label}; targets: one Targets for
+    all photos or {name: Targets}."""
+    from pathlib import Path
+    from .io import load
+    from .register import register
+
+    paths = [Path(p) for p in paths]
+    names = [p.stem for p in paths]
+    tg = targets if isinstance(targets, dict) else {n: targets for n in names}
+    spots, singles, lit, resaved = {}, {}, {}, {}
+    for p, n in zip(paths, names):
+        ph = load(p, full_size=cal.size)
+        spots[n] = sp.detect(ph, options.channel)
+        singles[n] = measure_spots(spots[n], tg[n], cal, options=options, photo=n)
+        lit[n], resaved[n] = ph.backlit(), ph.resaved
+        del ph
+    ref = reference or (_stem(cal.reference_photo) if cal.reference_photo else names[0])
+    ref = ref if ref in names else names[0]
+    regs = register(paths, paths[names.index(ref)], cal.f_px, cal.size, options.channel)
+    return analyse(
+        names,
+        settings,
+        spots,
+        regs,
+        singles,
+        cal,
+        tg[ref],
+        reference=ref,
+        lit=lit,
+        resaved=resaved,
+        options=options,
+        rot_positions=rot_positions,
+    )

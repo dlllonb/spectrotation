@@ -1,0 +1,132 @@
+"""Multiple images on the 12-10 fixtures (spot tables + the 12-10 camera registrations, no photos needed): the
+rotations reproduce the blind result, and the flags pick out the photos the blind analysis left out."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from spectrotation import spots as sp
+from spectrotation.geometry import Calibration
+from spectrotation.multi import analyse
+from spectrotation.reference import Targets
+from spectrotation.register import Registration
+from spectrotation.single import Options, measure_spots
+
+F = Path(__file__).parent / "fixtures"
+LEGACY = Options(positions="fit", weights="distance", sigma=(0.3, 2.0))
+
+
+@pytest.fixture(scope="module")
+def inputs():
+    cal = Calibration.from_json(F / "calibration_1210.json")
+    SP = json.load(open(F / "spots_1210.json"))
+    TG = json.load(open(F / "targets_1210.json"))
+    MU = json.load(open(F / "multi_1210.json"))
+    names = list(TG["photos"])
+    spots = {
+        n: sp.Spots.from_rows(
+            [[np.nan if v is None else v for v in r] for r in SP[n]["rows"]], SP[n]["x0"], SP[n]["y0"]
+        )
+        for n in names
+    }
+    regs = {
+        n: Registration(np.array(p["H"]), np.array(p["H_rot"]), np.zeros(3), 0.0, p["n_patches"], 0.0, 0.0)
+        for n, p in MU["photos"].items()
+    }
+    tg = {n: Targets.from_pixels(*TG["photos"][n]["targets_px"]) for n in names}
+    settings = {n: f"Set {TG['photos'][n]['set']}" for n in names}
+    return cal, names, spots, regs, tg, settings, MU
+
+
+def run(inputs, options):
+    cal, names, spots, regs, tg, settings, MU = inputs
+    singles = {n: measure_spots(spots[n], tg[n], cal, options=options, photo=n) for n in names}
+    return analyse(
+        names,
+        settings,
+        spots,
+        regs,
+        singles,
+        cal,
+        tg[MU["reference"]],
+        reference=MU["reference"],
+        lit={n: MU["photos"][n]["lit"] for n in names},
+        resaved={n: MU["photos"][n]["resaved"] for n in names},
+        options=options,
+    )
+
+
+@pytest.fixture(scope="module")
+def legacy(inputs):
+    return run(inputs, LEGACY)
+
+
+def test_conversion_factor(inputs, legacy):
+    MU = inputs[-1]
+    assert legacy.factor == pytest.approx(MU["factor"], abs=0.002)
+    assert legacy.factor_sys == pytest.approx(MU["factor_sys"], abs=0.003)
+
+
+def test_rotations_reproduce_blind_result(inputs, legacy):
+    MU = inputs[-1]
+    for s, exp in MU["rotations"].items():
+        got = legacy.settings[f"Set {s}"]
+        assert got["rotation"] == pytest.approx(exp["value"], abs=0.0003), s
+        assert got["rotation_err"] == pytest.approx(exp["total_err"], abs=0.0005), s
+
+
+def test_flags(legacy):
+    f = {n: p["flags"] for n, p in legacy.photos.items()}
+    for n in ("7583", "7585", "7590"):
+        assert "re-saved at lower resolution" in f[n]
+    assert any("weak spectrum" in x for x in f["7584"])
+    assert any("disagree" in x for x in f["7584"])
+    main = sorted(n for n, x in f.items() if not x)
+    assert main == [
+        "7581",
+        "7582",
+        "7586",
+        "7587",
+        "7588",
+        "7589",
+        "7592",
+        "7593",
+        "7594",
+    ]  # the blind analysis's photos
+
+
+def test_combined_is_consistent(legacy):
+    """Combined angles = common zero + relative angle; setting rotations = differences of combined setting means."""
+    for p in legacy.photos.values():
+        assert p["combined"] == pytest.approx(legacy.zero + p["delta"])
+    s = legacy.settings
+    assert s["Set 2"]["theta"] - s["Set 1"]["theta"] == pytest.approx(s["Set 2"]["rotation"], abs=1e-9)
+    assert legacy.zero_err > legacy.geometry["Total"]
+
+
+def test_default_options_agree(inputs, legacy):
+    """Package-default single-image settings change the absolute angles a little; the rotations only through the
+    conversion factor (the reference photo's model fit)."""
+    new = run(inputs, Options())
+    for L in legacy.settings:
+        assert new.settings[L]["rotation"] == pytest.approx(legacy.settings[L]["rotation"], abs=2e-4)
+        assert new.settings[L]["theta"] == pytest.approx(legacy.settings[L]["theta"], abs=0.002)
+
+
+def test_encoder_report(legacy):
+    import inspect
+    from spectrotation import multi, single
+    from spectrotation.report import encoder_comparison
+
+    enc = {"Set 1": 165.6812, "Set 2": 165.5003, "Set 3": 165.9008, "Set 4": 165.6723}
+    rep = encoder_comparison(legacy, enc)
+    assert len(rep["pairs"]) == 6 and rep["dof"] == 3
+    p21 = next(p for p in rep["pairs"] if p["settings"] == ("Set 2", "Set 1"))
+    assert p21["encoder"] == pytest.approx(0.1809, abs=1e-4)
+    assert abs(p21["pull"]) < 1
+    assert abs(rep["zero_offset_mean"] - 165.70) < 0.02
+    # encoder values never enter the analysis
+    for f in (multi.analyse, multi.measure, single.measure, single.measure_spots):
+        assert "encoder" not in inspect.signature(f).parameters

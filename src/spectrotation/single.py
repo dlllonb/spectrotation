@@ -1,0 +1,165 @@
+"""Single image: the grid angle relative to the chord, from one photo on its own."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import spots as sp
+from .geometry import Calibration, Fit, Model
+from .io import load
+from .reference import Targets
+
+
+@dataclass
+class Options:
+    """Choices in the single-image measurement (defaults are the recommended ones)."""
+
+    # Saturated spots are teardrop-shaped with a clipped core; a Gaussian fit to the unclipped pixels lands on the
+    # tail or halo edge (up to ~12 px off). The clipped core's centroid sits in the head of the drop, and fits the
+    # model as well as unclipped spots do (1.2 vs 1.5 px rms on 12-10), so all spots get equal weight.
+    positions: str = "core"  # see spots.observations
+    weights: str = "saturation"
+    sigma: tuple = (1.0, 1.0)  # (unclipped, clipped) position errors, px
+    max_clip: int | None = None
+    channel: str = "green"
+
+
+@dataclass
+class SingleResult:
+    """One photo measured on its own: grid angle vs the chord (deg) with its fit error, the model fit,
+    the orders and positions used, the fitted geometry, target separation, saturated-spot count and flags."""
+    photo: str
+    theta_deg: float  # grid angle vs the chord (see README for the convention)
+    stat_err_deg: float  # fit uncertainty of this photo (the pooled photo scatter is usually larger)
+    fit: Fit
+    orders: np.ndarray
+    pix: np.ndarray
+    sigma: np.ndarray
+    describe: dict
+    target_separation_m: float
+    n_saturated: int
+    flags: list = field(default_factory=list)
+    spots: sp.Spots | None = None
+
+    @property
+    def rms_px(self) -> float:
+        """RMS of the fit residuals (px)."""
+        return float(np.sqrt(np.mean(self.fit.resid_px**2)))
+
+
+FLAG_LIMITS = dict(min_orders=15, max_rms_px=3.0, max_saturated_fraction=0.75)
+
+
+def quality_flags(fit: Fit, orders, n_saturated: int, limits: dict = FLAG_LIMITS) -> list:
+    """Problems visible in one photo alone (comparisons with other photos are flagged in the multiple-image step)."""
+    flags = []
+    if not fit.success:
+        flags.append("model fit did not converge")
+    if len(orders) < limits["min_orders"]:
+        flags.append(f"only {len(orders)} orders found")
+    rms = float(np.sqrt(np.mean(fit.resid_px**2)))
+    if rms > limits["max_rms_px"]:
+        flags.append(f"poor model fit ({rms:.1f} px rms)")
+    if n_saturated > limits["max_saturated_fraction"] * len(orders):
+        flags.append(f"{n_saturated} of {len(orders)} spots saturated: lower the exposure")
+    return flags
+
+
+def measure_spots(
+    spots: sp.Spots,
+    targets: Targets,
+    cal: Calibration,
+    *,
+    options: Options = Options(),
+    model: Model | None = None,
+    start=None,
+    photo: str = "",
+) -> SingleResult:
+    """Fit the model to a spot table and measure the angle vs the chord."""
+    model = Model(cal) if model is None else model
+    m = sp.index_orders(spots.x, spots.x0)
+    orders, pix, sig, anchor = sp.observations(
+        spots, m, positions=options.positions, weights=options.weights, sigma=options.sigma, max_clip=options.max_clip
+    )
+    start = cal.start if start is None else start
+    if start is None:
+        raise ValueError("no start parameters: calibrate on a reference photo first (Calibration.start)")
+    fit = model.fit(orders, pix, sig, anchor, start)
+    theta = model.angle_vs_direction(fit.params, anchor, targets.direction(model))
+    used = (m != sp.NONE) & np.isin(m, orders)
+    flags = quality_flags(fit, orders, int((spots.n_clip[used] > 0).sum()))
+    return SingleResult(
+        photo=photo,
+        theta_deg=theta,
+        stat_err_deg=fit.psi_err_deg,
+        fit=fit,
+        orders=orders,
+        pix=pix,
+        sigma=sig,
+        describe=model.describe(fit.params, anchor),
+        target_separation_m=targets.separation_m(model),
+        n_saturated=int((spots.n_clip[used] > 0).sum()),
+        flags=flags,
+        spots=spots,
+    )
+
+
+def measure(
+    path, targets: Targets, cal: Calibration, *, options: Options = Options(), model: Model | None = None, start=None
+) -> SingleResult:
+    """One photo end to end: load, find and fit the spots, number the orders, fit the model, angle vs the chord."""
+    photo = load(path, full_size=cal.size)
+    spots = sp.detect(photo, options.channel)
+    res = measure_spots(spots, targets, cal, options=options, model=model, start=start, photo=photo.name)
+    if photo.resaved:
+        res.flags.append("re-saved at lower resolution")
+    res.spots = spots
+    return res
+
+
+def geometry_budget(
+    spots: sp.Spots,
+    targets: Targets,
+    cal: Calibration,
+    result: SingleResult,
+    *,
+    options: Options = Options(),
+    target_depth_mm: float = 30.0,
+) -> dict:
+    """Geometry systematics on the angle vs the chord: refit the photo under each variation of the fixed geometry
+    (geometry.variants) and take the largest shift of each set; plus the target depth. Returns {term: deg} and the
+    quadrature total under "Total".
+
+    With pixel targets the screen distance only sets the scale of the whole scene (image and angle unchanged), so
+    "Screen depth" is skipped; and only a depth DIFFERENCE between the two targets turns the chord. Each pixel target's
+    depth relative to the screen is uncertain by target_depth_mm (1 sigma, independent), so the difference is
+    sqrt(2) target_depth_mm: one target moves half of that in front of the screen, the other half behind.
+    """
+    from .geometry import variants
+
+    out = {}
+    for name, kws in variants(cal).items():
+        if name == "Screen depth" and targets.points_mm is None:
+            continue
+        shifts = []
+        for kw in kws:
+            r = measure_spots(spots, targets, cal, options=options, model=Model(cal, **kw), start=result.fit.params)
+            shifts.append(abs(r.theta_deg - result.theta_deg))
+        out[name] = max(shifts)
+    if targets.pix is not None:
+        model = Model(cal)
+        base = np.broadcast_to(np.asarray(targets.depth_mm, float), (2,))
+        shifts = []
+        for dz in np.array([-1.0, 1.0]) * target_depth_mm / np.sqrt(2):
+            t = Targets.from_pixels(*targets.pix, depth_mm=tuple(base + [dz, -dz]))
+            shifts.append(
+                abs(
+                    model.angle_vs_direction(result.fit.params, result.fit.anchor, t.direction(model))
+                    - result.theta_deg
+                )
+            )
+        out["Target depth"] = max(shifts)
+    out["Total"] = float(np.sqrt(sum(v**2 for v in out.values())))
+    return out

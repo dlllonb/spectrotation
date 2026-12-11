@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spectrotation"
+version = "0.1.0"
+description = "Wire-grid rotation angle from photos of its laser diffraction spectrum"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+    "pillow>=10",
+    "scikit-image>=0.21",           # sub-pixel phase correlation (registration)
+    "opencv-contrib-python>=4.8",   # ChArUco board detection (cv2.aruco)
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+spectrotation = "spectrotation.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+spectrotation = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["data: needs the photos (set SPECTROTATION_DATA); skipped otherwise"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E731", "E741", "B008", "B905"]   # short lambdas, `l` for low; frozen Options defaults; zip of equal lists
