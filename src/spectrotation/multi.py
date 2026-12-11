@@ -23,6 +23,7 @@ from .geometry import Calibration, Model, variants
 from .register import apply_h
 from .single import Options, SingleResult, geometry_budget, measure_spots
 
+MIN_ORDERS = 4  # a photo with fewer of the fixed outer orders is not compared (single-image value used)
 OUTER_PX = 1500.0  # orders at least this far from the 0th (in the reference) are used for the rotation
 
 
@@ -85,6 +86,9 @@ def rotation(p, orders, ref_tab, x0):
     ms = [k for k in orders if k in p]
     X = np.array([ref_tab[k][0] for k in ms])
     dY = np.array([p[k][1] for k in ms])
+    if len(ms) < MIN_ORDERS or not ((X < x0).any() and (X > x0).any()):
+        nan = float("nan")  # too few orders (or one side missing) for a meaningful line: not compared
+        return dict(rot=nan, err=nan, n=len(ms), jackknife=[], left=nan, right=nan, unclipped=nan, clipped_fit=nan)
     rot, err, c = plain_fit(X, dY, x0)
     out = dict(
         rot=rot,
@@ -140,6 +144,7 @@ class MultiResult:
     """Several photos combined. photos: per photo the setting, single-image and combined angles, relative
     angle, cross-check, flags; settings: per setting the mean angle and the rotation w.r.t. the first setting with
     its error budget; factor: image rotation per grid rotation; zero: the common zero Z."""
+
     reference: str
     factor: float
     factor_sys: float
@@ -176,7 +181,6 @@ def analyse(
     lit=None,
     resaved=None,
     options: Options = Options(),
-    rot_positions: str = "fit",
     crosscheck_sigma: float = 3.0,
 ) -> MultiResult:
     """Combine photos. names: photo names in order; settings: name -> setting label (first label = zero);
@@ -208,11 +212,11 @@ def analyse(
         notes.append(f"reference photo {ref} is flagged")
 
     # ---- rotations in the image
-    tabs = {n: order_table(spots[n], rot_positions) for n in names}
+    tabs = {n: order_table(spots[n], options.positions) for n in names}
     x0 = spots[ref].x0
     P = {n: pairs(tabs[n], tabs[ref], regs[n].H_rot) for n in names}
     P_h = {n: pairs(tabs[n], tabs[ref], regs[n].H) for n in names}
-    alt = "core" if rot_positions == "fit" else "fit"
+    alt = "core" if options.positions == "fit" else "fit"  # the other method, for the budget
     tabs_alt = {n: order_table(spots[n], alt) for n in names}
     P_alt = {n: pairs(tabs_alt[n], tabs_alt[ref], regs[n].H_rot) for n in names}
     orders = choose_orders([P[n] for n in good], tabs[ref], x0)
@@ -232,11 +236,15 @@ def analyse(
     Z = float(np.mean([singles[n].theta_deg - delta[n] for n in good]))
     photos = {}
     for n in names:
-        comb = Z + delta[n]
-        c = singles[n].theta_deg - comb
         f = list(flags[n])
-        if abs(c) > crosscheck_sigma * sig1:
-            f.append("single and multiple-image values disagree")
+        if np.isfinite(delta[n]):
+            comb = Z + delta[n]
+            c = singles[n].theta_deg - comb
+            if abs(c) > crosscheck_sigma * sig1:
+                f.append("single and multiple-image values disagree")
+        else:
+            comb, c = singles[n].theta_deg, float("nan")
+            f.append("too few outer orders to compare with the reference (single-image value used)")
         photos[n] = dict(
             setting=settings[n],
             single=singles[n].theta_deg,
@@ -255,7 +263,7 @@ def analyse(
     if empty:
         notes.append(f"settings with no unflagged photo (all photos used): {empty}")
         for L in empty:
-            groups[L] = [n for n in names if settings[n] == L]
+            groups[L] = [n for n in names if settings[n] == L and np.isfinite(R[n]["rot"])]
     sig_rot = _pooled([[R[n]["rot"] for n in g] for g in groups.values()])
     geo = geometry_budget(spots[ref], targets, cal, singles[ref], options=options)
     zero_err = float(np.hypot(sig1 / np.sqrt(len(good)), geo["Total"]))
@@ -272,7 +280,11 @@ def analyse(
 
     main_rot = means(lambda n: R[n]["rot"])
     sr = sig_rot if np.isfinite(sig_rot) else float(np.median([R[n]["err"] for n in main]))
-    allw = means(lambda n: R[n]["rot"], use=names, weights=lambda n: 1 / (R[n]["err"] ** 2 + sr**2))
+    allw = means(
+        lambda n: R[n]["rot"],
+        use=[n for n in names if np.isfinite(R[n]["rot"])],
+        weights=lambda n: 1 / (R[n]["err"] ** 2 + sr**2),
+    )
     variant = {
         k: means(lambda n, k=k: R[n][k])
         for k in ("unclipped", "clipped_fit", "positions_alt", "left", "right", "camera_h")
@@ -346,7 +358,6 @@ def measure(
     *,
     reference=None,
     options: Options = Options(),
-    rot_positions: str = "fit",
 ) -> MultiResult:
     """Several photos end to end. paths: photo files; settings: {photo name: setting label}; targets: one Targets for
     all photos or {name: Targets}."""
@@ -379,5 +390,4 @@ def measure(
         lit=lit,
         resaved=resaved,
         options=options,
-        rot_positions=rot_positions,
     )

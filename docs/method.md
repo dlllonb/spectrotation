@@ -39,7 +39,9 @@ camera photographs the screen from a fixed position.
   every photo's spots into the reference's pixels.
 - **Image rotation:** each order is paired with the same order in the reference; dy = a + t (x − x0) is fitted by
   plain least squares over a fixed list of outer orders (|x − x0| ≥ 1500 px, present in every good photo, the noisiest
-  dropped). The rotation in the image is atan t.
+  dropped). The rotation in the image is atan t. Spot positions are the same as in the single-image fit (clipped-core
+  centroids for saturated spots). A photo with fewer than 4 of these orders, or none on one side, is not compared: its
+  single-image value is used and it is flagged.
 - **Conversion:** image rotation per grid rotation (the factor, ~1.19 on 12-10) comes from the reference photo's model
   fit; its systematic from the same geometry variations.
 - **Combination:** relative angle Δ_i = image rotation / factor. Common zero Z = mean over good photos of
@@ -67,7 +69,11 @@ differences (pull = difference / error, χ² over the rotations w.r.t. the first
 E0 = encoder + θ is given per setting.
 
 ## Validation (12-10 data)
-- The multiple-image rotations reproduce the blind result (+0.1809 / −0.2261 / +0.0003 ± 0.0039 / 0.0055 / 0.0042°);
-  encoder: +0.1809 / −0.2196 / +0.0089°.
+- With the 12-10 spot settings (`Options(positions="fit", weights="distance", sigma=(0.3, 2.0))`) the rotations
+  reproduce the blind result (+0.1809 / −0.2261 / +0.0003 ± 0.0039 / 0.0055 / 0.0042°). With the package defaults:
+  +0.1814 / −0.2250 / +0.0005 ± 0.0043 / 0.0057 / 0.0057°. Encoder (comparison only): +0.1809 / −0.2196 / +0.0089°.
+- The single-image angles alone give the same rotations within 0.003° (+0.1813 / −0.2223 / +0.0010), and the
+  image-to-grid factor implied by the data (1.200 ± 0.004) agrees with the model's (1.192 ± 0.021).
 - The single-image scatter between photos of one setting is 0.0015° (0.0033° with the 12-10 spot settings).
-- The flags pick out the four photos the blind analysis left out (three re-saved; 7584 weak).
+- The flags pick out the four photos the blind analysis left out (three re-saved; 7584 weak, with too few outer
+  orders to compare).

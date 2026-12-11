@@ -82,7 +82,7 @@ def test_flags(legacy):
     for n in ("7583", "7585", "7590"):
         assert "re-saved at lower resolution" in f[n]
     assert any("weak spectrum" in x for x in f["7584"])
-    assert any("disagree" in x for x in f["7584"])
+    assert any("too few outer orders" in x for x in f["7584"])  # only 2 of the fixed orders: not compared
     main = sorted(n for n, x in f.items() if not x)
     assert main == [
         "7581",
@@ -100,7 +100,8 @@ def test_flags(legacy):
 def test_combined_is_consistent(legacy):
     """Combined angles = common zero + relative angle; setting rotations = differences of combined setting means."""
     for p in legacy.photos.values():
-        assert p["combined"] == pytest.approx(legacy.zero + p["delta"])
+        if np.isfinite(p["delta"]):
+            assert p["combined"] == pytest.approx(legacy.zero + p["delta"])
     s = legacy.settings
     assert s["Set 2"]["theta"] - s["Set 1"]["theta"] == pytest.approx(s["Set 2"]["rotation"], abs=1e-9)
     assert legacy.zero_err > legacy.geometry["Total"]
@@ -130,3 +131,9 @@ def test_encoder_report(legacy):
     # encoder values never enter the analysis
     for f in (multi.analyse, multi.measure, single.measure, single.measure_spots):
         assert "encoder" not in inspect.signature(f).parameters
+
+
+def test_uncompared_photo_uses_single_value(legacy):
+    p = legacy.photos["7584"]
+    assert np.isnan(p["image_rot"]) and np.isnan(p["crosscheck"])
+    assert p["combined"] == p["single"]

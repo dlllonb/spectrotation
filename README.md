@@ -94,6 +94,7 @@ used and a note says so).
 | re-saved at lower resolution | the file is not the camera original |
 | weak spectrum compared with the other photos | fewer outer orders or much less light than the session median |
 | single and multiple-image values disagree | the single-image angle is > 3σ from the combined one |
+| too few outer orders to compare with the reference | fewer than 4 of the fixed outer orders; the single-image value is used |
 
 ## Limitations
 - The screen orientation comes from the boards (they disagree by 1.5–3° on the 12-10 data) and the screen is assumed
