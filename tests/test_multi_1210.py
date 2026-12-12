@@ -204,3 +204,42 @@ def test_outer_orders_adapt_to_a_short_side():
     o = outer(ref, 3000.0)
     assert [m for m in ref if o[m] and m > 0] == [4, 5, 6, 7, 8]
     assert [m for m in ref if o[m] and m < 0] == list(range(-20, -9))
+
+
+def test_solve_network():
+    """Pairs measured in both directions, with noise: the fit recovers the angles; a bad pair shows up in the
+    residuals and inflates the errors (chi2/dof)."""
+    from spectrotation.multi import solve_network
+
+    true = {"A": 0.0, "B": -0.8, "C": 12.0, "D": 20.0}
+    rng = np.random.default_rng(1)
+    obs = [dict(ref=a, to=b, rotation=true[b] - true[a] + rng.normal(0, 0.01), photo_err=0.01)
+           for a in true for b in true if a != b]
+    phi, err, r, chi2, dof = solve_network(list(true), obs)
+    assert dof == len(obs) - 3
+    for L in true:
+        assert phi[L] == pytest.approx(true[L], abs=0.02)
+    assert max(abs(x) for x in r) < 4
+    obs[4]["rotation"] += 0.2  # one bad pair
+    phi2, err2, r2, chi2b, _ = solve_network(list(true), obs)
+    assert int(np.argmax(np.abs(r2))) == 4 and chi2b > 10 * chi2
+    assert err2["D"] > err["D"]
+
+
+def test_network_and_absolute_errors_1210(inputs):
+    """12-10 (four settings within 0.4 deg): the network agrees with the direct rotations; each setting's absolute
+    error includes its rotation's error."""
+    from spectrotation.multi import network
+
+    cal, names, spots, regs, tg, settings, MU = inputs
+    opt = Options()
+    singles = {n: measure_spots(spots[n], tg[n], cal, options=opt, photo=n) for n in names}
+    base = run(inputs, opt)
+    N = network(names, settings, spots, regs, singles, cal, tg[MU["reference"]], base,
+                lit={n: MU["photos"][n]["lit"] for n in names},
+                resaved={n: MU["photos"][n]["resaved"] for n in names}, options=opt)
+    assert N["dof"] == 3 * 4 - 3 and N["chi2"] < 3 * N["dof"]
+    for L, s in base.settings.items():
+        assert N["settings"][L]["rotation"] == pytest.approx(s["rotation"], abs=0.002), L
+        if L != "Set 1":
+            assert s["theta_err"] >= s["rotation_err"]

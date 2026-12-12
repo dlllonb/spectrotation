@@ -46,6 +46,11 @@ class Options:
     # reference photo (or the first photo). "best": the photo of the first setting with the most numbered orders
     # (ties: the lower fit rms), so a weak or disturbed first frame does not become everyone's reference.
     reference: str = "given"
+    # multiple images: also compare every setting with every other one ("network"): each setting in turn is the
+    # reference (its best photo; registrations re-based, no new registration), and the setting angles are a
+    # least-squares fit to all the pairwise rotations. Less dependent on one reference setting's photos, and the
+    # pairs must close (A->B + B->C = A->C), a check of the photo errors and of the conversion curve.
+    network: bool = False
 
 
 @dataclass

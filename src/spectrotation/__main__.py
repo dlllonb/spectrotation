@@ -138,7 +138,7 @@ def cmd_measure(a):
 
     opts = Options(photo_use="all" if a.all_photos else "unflagged",
                    scatter="per_setting" if a.per_setting_scatter else "pooled",
-                   reference="best" if a.best_reference else "given")
+                   reference="best" if a.best_reference else "given", network=a.network)
     res = multi_measure(paths, settings, tg, cal, options=opts)
     encoder = {r[0].strip(): float(r[1]) for r in _csv(a.encoder)} if a.encoder else None
     report = None
@@ -162,6 +162,7 @@ def cmd_measure(a):
         photos=res.photos,
         settings=res.settings,
         notes=res.notes,
+        network=res.network,
         encoder_comparison=report,
     )
     json.dump(_finite(summary), open(out / "results.json", "w"), indent=1, default=_json_default, allow_nan=False)
@@ -227,6 +228,14 @@ def cmd_measure(a):
             f"{L}: theta {s['theta']:+.4f} +- {s['theta_err']:.4f} deg; rotation w.r.t. {labels[0]} "
             f"{s['rotation']:+.4f} +- {s['rotation_err']:.4f} deg ({s['n']} photos)"
         )
+    if res.network and res.network.get("settings"):
+        N = res.network
+        print(f"network (all pairs; chi2 {N['chi2']:.1f} for {N['dof']} dof, residuals in units of the photo error):")
+        for L, s in N["settings"].items():
+            print(f"  {L}: rotation w.r.t. {labels[0]} {s['rotation']:+.4f} +- {s['err']:.4f} deg "
+                  f"(photos {s['photo_err']:.4f}, conversion {s['conversion_err']:.4f}; {s['n_obs']} pairs)")
+        for note in N.get("notes", []):
+            print(f"  note: {note}")
     flagged = {n: p["flags"] for n, p in res.photos.items() if p["flags"]}
     for n, f in flagged.items():
         print(f"  flagged {n}: {'; '.join(f)}")
@@ -258,6 +267,8 @@ def main(argv=None):
                    help="photo-to-photo error of each rotation from its settings' own photos (3+), not pooled")
     m.add_argument("--best-reference", action="store_true",
                    help="reference photo: the first setting's photo with the most orders (not the calibration's)")
+    m.add_argument("--network", action="store_true",
+                   help="also compare every setting with every other one and fit the setting angles to all pairs")
     m.add_argument("-o", "--output", default="spectrotation_out")
     a = ap.parse_args(argv)
     if a.cmd == "calibrate":

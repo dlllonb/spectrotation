@@ -14,7 +14,7 @@ Settings: photos taken at one grid setting are averaged; rotations are given w.r
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -222,6 +222,7 @@ class MultiResult:
     sigma_rot_image: float
     geometry: dict
     notes: list = field(default_factory=list)
+    network: dict | None = None  # Options.network: setting angles from all pairs, the pairs and their closure
 
 
 def _pooled(values_by_group, min_n=2):
@@ -247,6 +248,7 @@ def analyse(
     resaved=None,
     options: Options = Options(),
     crosscheck_sigma: float = 3.0,
+    geometry: bool = True,
 ) -> MultiResult:
     """Combine photos. names: photo names in order; settings: name -> setting label (first label = zero);
     spots / regs / singles: per photo; targets: the reference photo's Targets (for the geometry budget)."""
@@ -353,7 +355,7 @@ def analyse(
     sig_rot = _pooled([[R[n]["rot"] for n in g] for g in groups.values()], min_n)
     if not np.isfinite(sig_rot) and min_n > 2:
         sig_rot = _pooled([[R[n]["rot"] for n in g] for g in groups.values()])
-    geo = geometry_budget(spots[ref], targets, cal, singles[ref], options=options)
+    geo = geometry_budget(spots[ref], targets, cal, singles[ref], options=options) if geometry else {"Total": 0.0}
     zero_err = float(np.hypot(sig1 / np.sqrt(len(good)), geo["Total"]))
 
     # ---- settings and their budgets
@@ -426,7 +428,11 @@ def analyse(
             b = {k: float(x / Fl) for k, x in b.items()}
             b["Image-to-grid conversion"] = float(abs(conv(v)) * F_sys / F)
             b["Total"] = float(np.sqrt(sum(x**2 for x in b.values())))
-            entry.update(rotation=float(conv(v)), rotation_err=b["Total"], budget=b)
+            # the setting's angle is the zero plus this rotation, so its error carries the rotation's error too
+            # (conversion included: it grows with the angle from the reference setting). Quadrature, conservative:
+            # the reference's own scatter is in both terms.
+            entry.update(rotation=float(conv(v)), rotation_err=b["Total"], budget=b,
+                         theta_err=float(np.hypot(entry["theta_err"], b["Total"])))
         else:
             entry.update(rotation=0.0, rotation_err=0.0, budget={})
         out_settings[L] = entry
@@ -444,6 +450,88 @@ def analyse(
         geometry=geo,
         notes=notes,
     )
+
+
+def _rebase(regs: dict, new_ref: str) -> dict:
+    """Registrations into new_ref's pixels: H(n -> new) = H(new -> old)^-1 H(n -> old)."""
+    Ri = regs[new_ref]
+    out = {}
+    for n, r in regs.items():
+        H = np.linalg.inv(Ri.H) @ r.H
+        Hr = np.linalg.inv(Ri.H_rot) @ r.H_rot
+        out[n] = replace(r, H=H / H[2, 2], H_rot=Hr / Hr[2, 2], angles_deg=np.asarray(r.angles_deg) -
+                         np.asarray(Ri.angles_deg), focal_ppm=r.focal_ppm - Ri.focal_ppm)
+    return out
+
+
+def solve_network(labels, obs, min_err=1e-4):
+    """Setting angles (first label = 0) from pairwise rotations obs = [dict(ref, to, rotation, photo_err)]:
+    weighted least squares, rotation = phi[to] - phi[ref].
+
+    Errors: the least-squares covariance, times sqrt(2) (each pair is usually measured in both directions from the
+    same photos, which the fit would count as independent), times sqrt(chi2/dof) when the pairs scatter more than
+    their errors. Returns (phi, err, residuals in units of photo_err, chi2, dof)."""
+    idx = {L: i for i, L in enumerate(labels[1:])}
+    A = np.zeros((len(obs), len(idx)))
+    y = np.array([o["rotation"] for o in obs], float)
+    w = 1 / np.maximum([o["photo_err"] for o in obs], min_err)
+    for k, o in enumerate(obs):
+        if o["to"] in idx:
+            A[k, idx[o["to"]]] += 1
+        if o["ref"] in idx:
+            A[k, idx[o["ref"]]] -= 1
+    Aw, yw = A * w[:, None], y * w
+    phi, *_ = np.linalg.lstsq(Aw, yw, rcond=None)
+    res = yw - Aw @ phi
+    chi2, dof = float(res @ res), len(obs) - len(idx)
+    cov = np.linalg.pinv(Aw.T @ Aw) * 2 * max(1.0, chi2 / dof if dof > 0 else 1.0)
+    full = {labels[0]: 0.0, **{L: float(phi[i]) for L, i in idx.items()}}
+    err = {labels[0]: 0.0, **{L: float(np.sqrt(cov[i, i])) for L, i in idx.items()}}
+    return full, err, [float(r) for r in res], chi2, dof
+
+
+def network(names, settings, spots, regs, singles, cal, targets, base: MultiResult, *, lit=None, resaved=None,
+            options: Options = Options()) -> dict:
+    """Every setting as the reference in turn (its best photo); all pairwise rotations; their least-squares fit.
+
+    The image-to-grid conversion is a scale common to all pairs (it cancels in the closure); it is added to each
+    setting's network angle as F_sys / F of the angle, as in the direct budget."""
+    labels = list(dict.fromkeys(settings[n] for n in names))
+    obs, notes = [], []
+    for L in labels:
+        if L == labels[0]:
+            res, ref = base, base.reference
+        else:
+            cand = [n for n in names if settings[n] == L]
+            ref = pick_reference(cand, settings, singles)
+            order = cand + [n for n in names if settings[n] != L]
+            try:
+                res = analyse(order, settings, spots, _rebase(regs, ref), singles, cal, targets, reference=ref, lit=lit,
+                              resaved=resaved, options=options, geometry=False)
+            except (RuntimeError, ValueError, np.linalg.LinAlgError) as e:
+                notes.append(f"{L} as reference: {e}")
+                continue
+        for M, st in res.settings.items():
+            if M == L or not (np.isfinite(st.get("rotation", np.nan)) and np.isfinite(st.get("rotation_err", np.nan))):
+                continue
+            conv = st["budget"].get("Image-to-grid conversion", 0.0)
+            tot = st["rotation_err"]
+            obs.append(dict(ref=L, to=M, rotation=float(st["rotation"]), err=float(tot), conversion_err=float(conv),
+                            photo_err=float(np.sqrt(max(tot**2 - conv**2, 0.0))), reference_photo=ref,
+                            orders=len(res.orders)))
+    present = [L for L in labels if any(o["to"] == L or o["ref"] == L for o in obs)]
+    if labels[0] not in present or len(present) < 2:
+        return dict(settings={}, observations=obs, chi2=float("nan"), dof=0, notes=notes + ["no network"])
+    phi, err, r, chi2, dof = solve_network(present, obs)
+    for o, x in zip(obs, r):
+        o["residual_sigma"] = x
+    rel = base.factor_sys / base.factor
+    out = {}
+    for L in present:
+        conv = abs(phi[L]) * rel
+        out[L] = dict(rotation=phi[L], photo_err=err[L], conversion_err=float(conv),
+                      err=float(np.hypot(err[L], conv)), n_obs=sum(o["to"] == L or o["ref"] == L for o in obs))
+    return dict(settings=out, observations=obs, chi2=chi2, dof=dof, notes=notes)
 
 
 def pick_reference(names, settings, singles) -> str:
@@ -491,7 +579,7 @@ def measure(
     if options.reference == "best" and not reference:
         ref = pick_reference(names, settings, singles)
     regs = register(paths, paths[names.index(ref)], cal.f_px, cal.size, options.channel)
-    return analyse(
+    res = analyse(
         names,
         settings,
         spots,
@@ -504,3 +592,7 @@ def measure(
         resaved=resaved,
         options=options,
     )
+    if options.network:
+        res.network = network(names, settings, spots, regs, singles, cal, tg[ref], res, lit=lit, resaved=resaved,
+                              options=options)
+    return res
