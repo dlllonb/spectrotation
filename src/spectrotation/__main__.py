@@ -138,7 +138,8 @@ def cmd_measure(a):
 
     opts = Options(photo_use="all" if a.all_photos else "unflagged",
                    scatter="per_setting" if a.per_setting_scatter else "pooled",
-                   reference="best" if a.best_reference else "given", network=a.network)
+                   reference="best" if a.best_reference else "given", network=a.network,
+                   singles_in_reference=a.singles_in_reference)
     res = multi_measure(paths, settings, tg, cal, options=opts)
     encoder = {r[0].strip(): float(r[1]) for r in _csv(a.encoder)} if a.encoder else None
     report = None
@@ -270,6 +271,8 @@ def main(argv=None):
                    help="reference photo: the first setting's photo with the most orders (not the calibration's)")
     m.add_argument("--network", action="store_true",
                    help="also compare every setting with every other one and fit the setting angles to all pairs")
+    m.add_argument("--singles-in-reference", action="store_true",
+                   help="single-image fits of every registered photo in the reference photo's pixels")
     m.add_argument("-o", "--output", default="spectrotation_out")
     a = ap.parse_args(argv)
     if a.cmd == "calibrate":

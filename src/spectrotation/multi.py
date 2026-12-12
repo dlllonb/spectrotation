@@ -641,9 +641,12 @@ def measure(
         ref = pick_reference(names, settings, singles)
     regs = register(paths, paths[names.index(ref)], cal.f_px, cal.size, options.channel)
     for n in names:  # a moved camera: the calibration's pose is the reference's, so fit its spots in those pixels
-        if n != ref and getattr(regs[n], "moved", False) and np.all(np.isfinite(regs[n].H)):
-            singles[n] = measure_spots(map_spots(spots[n], regs[n].H), tg[ref], cal, options=options, photo=n)
-            singles[n].flags.append("camera moved: single-image value from its spots in the reference photo's pixels")
+        if (n != ref and (getattr(regs[n], "moved", False) or options.singles_in_reference)
+                and np.all(np.isfinite(regs[n].H_rot))):  # H_rot = H for a moved camera
+            singles[n] = measure_spots(map_spots(spots[n], regs[n].H_rot), tg[ref], cal, options=options, photo=n)
+            if getattr(regs[n], "moved", False):
+                singles[n].flags.append("camera moved: single-image value from its spots in the reference photo's "
+                                        "pixels")
     res = analyse(
         names,
         settings,

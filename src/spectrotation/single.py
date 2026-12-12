@@ -51,6 +51,11 @@ class Options:
     # least-squares fit to all the pairwise rotations. Less dependent on one reference setting's photos, and the
     # pairs must close (A->B + B->C = A->C), a check of the photo errors and of the conversion curve.
     network: bool = False
+    # multiple images: single-image fits of every registered photo on its spots moved into the reference photo's
+    # pixels (the calibration's pose is the reference's, and pixel targets are the reference's pixels). Photos from a
+    # moved camera always are; this also does it for small camera rotations (12-11 cam2 7917: a roll moved its
+    # single-image angle by ~0.4 deg). Off by default (v0.1.x single-image values unchanged).
+    singles_in_reference: bool = False
 
 
 @dataclass
