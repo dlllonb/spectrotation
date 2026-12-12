@@ -24,3 +24,25 @@ def test_numbering_with_wide_steps_and_ghosts():
     real = order < len(x)
     assert np.array_equal(m[real], m_true[order[real]])
     assert np.all(m[~real] == sp.NONE)
+
+
+
+# Spot x positions (px, rounded) and 0th of three 12-11 cam1 photos whose far-side spots are smeared into two peaks
+SPLIT_ROWS = {
+    "IMG_7646": (1863.3, [113, 337, 540, 753, 989, 1164, 1399, 1773, 1840, 2228, 2463, 2660, 2871, 3088, 3242, 3332,
+                          3538, 3784, 4010, 4262, 4512, 4799, 5061, 5326, 5639, 5939], 17),
+    "IMG_7694": (1996.5, [36, 239, 465, 668, 878, 1099, 1233, 1308, 1498, 1962, 2351, 2567, 2635, 2794, 2998, 3201,
+                          3456, 3672, 3909, 4142, 4388, 4638, 4910, 5187, 5461, 5771, 6070], 17),
+    "IMG_7735": (2691.5, [110, 315, 537, 732, 950, 1140, 1350, 1542, 1737, 1931, 2140, 2335, 2687, 3123, 3352, 3545,
+                          3754, 3831, 3952, 4198, 4417, 4639, 4858, 5115, 5353, 5615, 5900, 6197], 15),
+}
+
+
+def test_numbering_with_split_peaks():
+    """A smeared spot split into two peaks must not halve the step (before the fix: ..., 7, -, -, -, 12, 14, 16 and
+    the rest unnumbered). One of the two peaks keeps the order; every spot beyond gets the next order."""
+    for name, (x0, x, m_last) in SPLIT_ROWS.items():
+        m = sp.index_orders(np.asarray(x, float), x0)
+        right = m[(m != sp.NONE) & (m > 0)]
+        assert np.array_equal(right, np.arange(2, m_last + 1)), name
+        assert m[-1] == m_last, name

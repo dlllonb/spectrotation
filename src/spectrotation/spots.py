@@ -289,7 +289,9 @@ def detect(photo: Photo, channel: str = "green") -> Spots:
 
 
 # ================================================================== order numbers
-def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: float = 0.25) -> np.ndarray:
+def index_orders(
+    x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: float = 0.25, tol_far: float = 0.32
+) -> np.ndarray:
     """Order number of each spot (NONE if it doesn't fit the pattern). m = 0 at the 0th, m > 0 to the right.
 
     1. Seed: spots between inner_px and seed_px from the 0th (clear of its glow). The step near the 0th comes from
@@ -297,7 +299,9 @@ def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: fl
        On each side the seeds are numbered by a constant-step walk up to an unknown first number k (searched around
        distance / step); the (k_left, k_right) pair giving the smoothest curve x(m) through the 0th (x0) wins.
     2. Grow outward one spot at a time: predict the next orders from a smooth curve through the outermost numbered
-       ones on that side, assign the spot to the order it lands on (within `tol` of a step), skip it otherwise.
+       ones on that side, assign the spot to the order it lands on (within `tol_far` of a step: smeared far-side
+       spots sit up to ~0.3 step off), skip it otherwise. Two peaks less than half a step apart compete for one
+       order: the one nearer the position predicted from the spots before keeps it.
     3. The spots near the 0th (|x - x0| < inner_px, the saturated +-1 orders) are numbered last from the full curve,
        one spot per order (the closest).
     """
@@ -329,7 +333,12 @@ def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: fl
         rel, cur, last, use = [0], 0, d[idx[0]], [idx[0]]
         for k in idx[1:]:
             n = int(round(sgn * (d[k] - last) / step))
-            if n < 1:  # closer than half a step to the previous seed: not an order, leave it out
+            if n < 1:  # closer than half a step to the previous seed: one of the two is not an order (e.g. a
+                # smeared spot split into two peaks); keep the one nearer the constant-step position
+                if len(use) >= 2:
+                    e = d[use[-2]] + sgn * step * (rel[-1] - rel[-2])
+                    if abs(d[k] - e) < abs(last - e):
+                        use[-1], last = k, d[k]
                 continue
             cur += n
             rel.append(cur)
@@ -362,6 +371,16 @@ def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: fl
             lab = lab[np.argsort(sgn * m[lab])][-8:]
             cand = sgn * m[lab][-1] + np.arange(1, 6)
             f = _order_curve(m[m != NONE], x[m != NONE], x0)  # physics prior: grating equation seen in projection
+            last, prev = lab[-1], lab[:-1][-4:]
+            if len(prev) >= 2:
+                cl = np.polyfit(m[prev], x[prev], 1)  # local step and the last order's position without the last spot
+                if abs(x[k] - x[last]) < 0.5 * abs(cl[0]):
+                    # a smeared spot split into two peaks: both compete for the last order; the one nearer the
+                    # position predicted from the spots before keeps it (the other is left unnumbered)
+                    e = np.polyval(cl, m[last])
+                    if abs(x[k] - e) < abs(x[last] - e):
+                        m[k], m[last] = m[last], NONE
+                    continue
             if f is not None:
                 xp, stp = f(sgn * cand), np.abs(f(sgn * cand + 0.5) - f(sgn * cand - 0.5))
             else:
@@ -369,7 +388,7 @@ def index_orders(x, x0, inner_px: float = 150.0, seed_px: float = 600.0, tol: fl
                 xp = np.polyval(c, sgn * cand)
                 stp = np.abs(np.polyval(np.polyder(c), sgn * cand))
             j = int(np.argmin(np.abs(xp - x[k])))
-            if abs(xp[j] - x[k]) < tol * stp[j]:
+            if abs(xp[j] - x[k]) < tol_far * stp[j]:
                 m[k] = sgn * cand[j]
     m = _clean_orders(x, m, x0, tol)
     ok = m != NONE  # the saturated orders next to the 0th
