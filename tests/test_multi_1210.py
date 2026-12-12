@@ -302,3 +302,17 @@ def test_map_spots_moves_positions_and_keeps_order():
     assert M.x_core[0] == 699.0 and np.isnan(M.x_core[1])
     assert (M.x0, M.y0) == (800.0, 60.0)
     assert map_spots(S, np.eye(3)).x.tolist() == S.x.tolist()
+
+
+def test_method_term_is_the_excess_over_statistics():
+    """Single vs multiple-image rotations: the excess of their difference over the statistical errors."""
+    from spectrotation.combine import method_err
+
+    def R(single_b):
+        ph = {f"a{i}": dict(single=10.0 + e, delta=0.0) for i, e in enumerate((-0.01, 0.0, 0.01))}
+        ph |= {f"b{i}": dict(single=single_b + e, delta=5.0) for i, e in enumerate((-0.01, 0.0, 0.01))}
+        return dict(settings={"A": dict(photos=["a0", "a1", "a2"]), "B": dict(photos=["b0", "b1", "b2"])}, photos=ph)
+
+    assert method_err(R(15.0), "B", 5.0, 0.001) == 0.0  # agree
+    st = np.sqrt(2 * (0.01**2 / 3) + 0.001**2)
+    assert method_err(R(15.1), "B", 5.0, 0.001) == pytest.approx(np.sqrt(0.1**2 - st**2))

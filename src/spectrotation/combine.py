@@ -14,6 +14,10 @@ covariance is scaled by chi2/dof when the runs disagree by more than their error
 conversion scales), so a disagreement widens the result instead of being averaged away. The photo-only error is the
 same fit with photo errors alone (what the photos give if the conversion were exact), scaled by the closure of the
 rotations under 2 deg only.
+
+Optional (method_term): a run's single-image rotation (difference of the setting means of the photos' single-image
+angles) and its multiple-image rotation estimate the same thing with different geometry sensitivity; the excess of
+their difference over their statistical errors is added to the full error (independent per rotation).
 """
 
 from __future__ import annotations
@@ -24,8 +28,33 @@ LARGE_DEG = 2.0  # the conversion scale is correlated between a run's rotations 
 # error is negligible and small steps, set by photo errors, must not set a camera's scale)
 
 
-def contributions(run: str, R: dict) -> list:
-    """[(run, first, setting, rotation, photo_err, conversion_err)] from one results.json dict."""
+def _single_means(R: dict) -> dict:
+    """Per setting: mean single-image angle of its photos (those in the setting mean) and its error (sd / sqrt(n),
+    nan for one photo)."""
+    out = {}
+    for L, s in R["settings"].items():
+        v = [R["photos"][n]["single"] for n in (s.get("photos") or []) if n in R.get("photos", {})
+             and R["photos"][n].get("single") is not None]
+        v = np.array([x for x in v if np.isfinite(x)], float)
+        if len(v):
+            out[L] = (float(v.mean()), float(v.std(ddof=1) / np.sqrt(len(v))) if len(v) > 1 else float("nan"))
+    return out
+
+
+def method_err(R: dict, L: str, rotation: float, photo_err: float) -> float:
+    """The excess of |single-image - multiple-image rotation| over their statistical errors (0 if they agree)."""
+    m = _single_means(R)
+    first = list(R["settings"])[0]
+    if L not in m or first not in m:
+        return 0.0
+    d = (m[L][0] - m[first][0]) - rotation
+    st2 = np.nansum([m[L][1] ** 2, m[first][1] ** 2]) + photo_err**2
+    return float(np.sqrt(max(d * d - st2, 0.0)))
+
+
+def contributions(run: str, R: dict, method_term: bool = False) -> list:
+    """[(run, first, setting, rotation, photo_err, conversion_err, method_err, ...)] from one results.json dict.
+    method_term: add the single vs multiple-image excess (method_err) to the full error."""
     labels = list(R["settings"])
     first = labels[0]
     first_err = _first_err(R)
@@ -45,8 +74,9 @@ def contributions(run: str, R: dict) -> list:
             v, pe = s["rotation"], float(np.sqrt(max(s["rotation_err"] ** 2 - ce**2, 0.0)))
         if v is None or not np.isfinite(v):
             continue
+        me = method_err(R, L, float(v), float(pe)) if method_term else 0.0
         out.append(dict(run=run, first=first, setting=L, rotation=float(v), photo_err=float(pe),
-                        conversion_err=float(ce), first_err=min(first_err, float(pe)),
+                        conversion_err=float(ce), method_err=me, first_err=min(first_err, float(pe)),
                         source="network" if use_net and L in net else "direct"))
     return out
 
@@ -71,7 +101,8 @@ def _cov(obs, photo_only=False):
             if a["run"] != b["run"]:
                 continue
             if i == j:
-                C[i, i] = a["photo_err"] ** 2 + (0.0 if photo_only else a["conversion_err"] ** 2)
+                C[i, i] = a["photo_err"] ** 2 + (0.0 if photo_only else a["conversion_err"] ** 2
+                                                 + a.get("method_err", 0.0) ** 2)
                 continue
             c = a.get("first_err", 0.0) * b.get("first_err", 0.0)
             if not photo_only and min(abs(a["rotation"]), abs(b["rotation"])) >= LARGE_DEG:
@@ -110,11 +141,11 @@ def _fit(labels, obs, photo_only=False, floor=1e-4, scale_from=None):
     return val, err, [float(x) for x in r / sig], chi2, dof
 
 
-def joint(runs: dict, order=None) -> dict:
+def joint(runs: dict, order=None, method_term: bool = False) -> dict:
     """runs: {name: results.json dict}. order: setting labels in display order (the first is the zero); default:
     first appearance. Returns settings {L: rotation, err, photo_err, n_runs}, the contributions with their
     residuals (in units of their full error), chi2, dof, and the settings not connected to the zero."""
-    obs = [c for name, R in runs.items() for c in contributions(name, R)]
+    obs = [c for name, R in runs.items() for c in contributions(name, R, method_term)]
     seen = order or list(dict.fromkeys(L for R in runs.values() for L in R["settings"]))
     # settings connected to the zero through the contributions
     conn, grow = {seen[0]}, True
