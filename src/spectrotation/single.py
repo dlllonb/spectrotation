@@ -24,6 +24,11 @@ class Options:
     sigma: tuple = (1.0, 1.0)  # (unclipped, clipped) position errors, px
     max_clip: int | None = None
     channel: str = "green"
+    # multiple images: an outer order is compared when found in at least this share of the good photos (v0.1.3: 1.0)
+    order_share: float = 0.8
+    # multiple images: does the "spots saturated" flag alone drop a photo from the order choice, zero and means?
+    # (v0.1.3: True; the clipped-core centroids are accepted, and on 12-11 nearly every photo is saturated)
+    saturated_excludes: bool = False
 
 
 @dataclass

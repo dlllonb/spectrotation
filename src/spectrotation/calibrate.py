@@ -51,7 +51,7 @@ class BoardSpec:
 def _params():
     prm = cv2.aruco.DetectorParameters()
     prm.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
-    prm.minMarkerPerimeterRate = 0.01
+    prm.minMarkerPerimeterRate = 0.002  # relative to the image size: 0.01 dropped the ~10 px markers of a 16 mm lens
     prm.adaptiveThreshWinSizeMin, prm.adaptiveThreshWinSizeMax, prm.adaptiveThreshWinSizeStep = 5, 45, 4
     prm.perspectiveRemovePixelPerCell = 8
     prm.perspectiveRemoveIgnoredMarginPerCell = 0.2
@@ -95,6 +95,15 @@ def find_boards(gray, spec: BoardSpec, legacy: bool, min_markers: int = 4):
     return sorted(out, key=lambda t: t[0][:, 0].mean())
 
 
+def _find_any(gray, spec: BoardSpec, legacy: bool):
+    """find_boards at the photo's scale and on a 2x upsampled copy (small boards, wide lenses, resized photos):
+    whichever gives more corners."""
+    a = find_boards(gray, spec, legacy)
+    up = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    b = [(c / 2.0, i) for c, i in find_boards(up, spec, legacy)]
+    return b if sum(len(i) for _, i in b) > sum(len(i) for _, i in a) else a
+
+
 def board_pose(spec: BoardSpec, legacy: bool, corners, ids, f_px: float, size) -> dict:
     """Pose of one board from its detected corners (solvePnP): normal, centre, corner points, reprojection rms."""
     obj = spec.board(legacy).getChessboardCorners()[ids]
@@ -124,14 +133,20 @@ def board_poses(photos, spec: BoardSpec, f_px: float, size, min_corners: int = 2
     """Board poses averaged over photos. Boards are matched between photos by image position. Returns
     ({label: dict(normal, centre_mm, n_photos, n_corners, reproj_px, centre_px, used)}, legacy). Boards with fewer
     than min_corners corners (median over photos) are reported with used=False and left out of the screen plane."""
-    grays = [_gray(load(p, full_size=size)) for p in photos]
+    grays, scales = [], []
+    for p in photos:
+        ph = load(p, full_size=size)
+        grays.append(_gray(ph))
+        scales.append(np.asarray(ph.scale, float))  # corners are found in the photo's own pixels
+        del ph
     legacy = spec.legacy
     if legacy is None:  # the corner convention that finds more corners
-        counts = {lg: sum(len(i) for g in grays[:2] for _, i in find_boards(g, spec, lg)) for lg in (False, True)}
+        counts = {lg: sum(len(i) for g in grays[:3] for _, i in _find_any(g, spec, lg)) for lg in (False, True)}
         legacy = counts[True] > counts[False]
     seen, poses = [], []
-    for g in grays:
-        for corners, ids in find_boards(g, spec, legacy):
+    for g, sc in zip(grays, scales):
+        for corners, ids in _find_any(g, spec, legacy):
+            corners = corners * sc
             c_px = corners.mean(0)
             k = _match(seen, c_px, tol=0.5 * float(np.min(np.ptp(corners, axis=0))) + 50.0)
             if k is None:
@@ -186,17 +201,19 @@ def calibrate(
     screen_boards=None,
     screen_offset_mm: float = 0.0,
     channel: str = "green",
+    min_corners: int = 20,
 ) -> tuple[Calibration, dict]:
     """Calibration from board photos and a reference photo of the spectrum.
 
     f_px: focal length in pixels (lens focal length / pixel pitch, corrected for focus distance).
     screen_boards: labels of the boards on the screen's plane (default: all found).
+    min_corners: boards with fewer ChArUco corners (median over photos) are not used for the plane.
     Returns the Calibration and a report dict (board poses, reference fit) for the calibration plot.
     """
     if size is None:
         ph = load(reference_photo)
         size = (ph.rgb.shape[1], ph.rgb.shape[0])
-    boards, legacy = board_poses(board_photos, spec, f_px, size)
+    boards, legacy = board_poses(board_photos, spec, f_px, size, min_corners=min_corners)
     use = [b for b, p in boards.items() if p["used"]] if screen_boards is None else list(screen_boards)
     if not use:
         raise RuntimeError("no ChArUco boards with enough corners found")

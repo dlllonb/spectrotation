@@ -49,12 +49,14 @@ def pairs(tab, ref_tab, H):
 
 
 def plain_fit(X, dY, x0):
-    """Least-squares line dY = a + t (X - x0). Returns (atan t in deg, its error in deg, coefficients)."""
+    """Least-squares line dY = a + t (X - x0). Returns (asin t in deg, its error in deg, coefficients). A rotation by
+    theta about the 0th moves a spot at distance X - x0 by sin(theta) (X - x0) across the row: asin, not atan."""
     A = np.c_[X - x0, np.ones(len(X))]
     c, *_ = np.linalg.lstsq(A, dY, rcond=None)
     r = dY - A @ c
     cov = np.linalg.inv(A.T @ A) * (r @ r) / max(len(X) - 2, 1)
-    return float(np.degrees(np.arctan(c[0]))), float(np.degrees(np.sqrt(cov[0, 0]))), c
+    t = float(np.clip(c[0], -0.999, 0.999))
+    return float(np.degrees(np.arcsin(t))), float(np.degrees(np.sqrt(cov[0, 0]) / np.sqrt(1 - t * t))), c
 
 
 def clipped_fit(X, dY, x0):
@@ -64,20 +66,26 @@ def clipped_fit(X, dY, x0):
         c = np.polyfit(X[use] - x0, dY[use], 1)
         r = dY - np.polyval(c, X - x0)
         use = np.abs(r) < max(3 * 1.4826 * np.median(np.abs(r[use])), 0.1)
-    return float(np.degrees(np.arctan(c[0])))
+    return float(np.degrees(np.arcsin(np.clip(c[0], -0.999, 0.999))))
 
 
-def choose_orders(pair_sets, ref_tab, x0, outer_px=OUTER_PX):
-    """Outer orders present in every photo; orders whose scatter about the per-photo line is > 2x the median dropped."""
-    ms = sorted(k for k in ref_tab if abs(ref_tab[k][0] - x0) >= outer_px and all(k in p for p in pair_sets))
+def choose_orders(pair_sets, ref_tab, x0, outer_px=OUTER_PX, min_share=0.8):
+    """Outer orders present in at least min_share of the photos (a photo missing one is still compared over the rest);
+    orders whose scatter about the per-photo line is > 2x the median dropped."""
+    ms = sorted(k for k in ref_tab if abs(ref_tab[k][0] - x0) >= outer_px
+                and sum(k in p for p in pair_sets) >= min_share * len(pair_sets))
     if len(ms) < 4:
-        raise RuntimeError("fewer than 4 outer orders common to all photos")
+        raise RuntimeError(f"fewer than 4 outer orders found in {min_share:.0%} of the photos")
     X = np.array([ref_tab[k][0] for k in ms])
     R = []
     for p in pair_sets:
-        y = np.array([p[k][1] for k in ms])
-        R.append(y - np.polyval(np.polyfit(X - x0, y, 1), X - x0))
-    rms = np.sqrt(np.mean(np.square(R), 0))
+        have = np.array([k in p for k in ms])
+        if have.sum() < 4:
+            continue
+        y = np.array([p[k][1] if k in p else np.nan for k in ms])
+        c = np.polyfit(X[have] - x0, y[have], 1)
+        R.append(y - np.polyval(c, X - x0))
+    rms = np.sqrt(np.nanmean(np.square(R), 0))
     return [k for k, r in zip(ms, rms) if r < 2 * np.median(rms)]
 
 
@@ -98,7 +106,7 @@ def rotation(p, orders, ref_tab, x0):
     )
     for side, sel in (("left", X < x0), ("right", X > x0)):
         u, w = X[sel] - x0, dY[sel] - c[1]
-        out[side] = float(np.degrees(np.arctan((u @ w) / (u @ u)))) if sel.any() else rot
+        out[side] = float(np.degrees(np.arcsin(np.clip((u @ w) / (u @ u), -0.999, 0.999)))) if sel.any() else rot
     free = np.array([not p[k][2] for k in ms])
     out["unclipped"] = plain_fit(X[free], dY[free], x0)[0] if free.sum() >= 4 else rot
     allk = sorted(k for k in p if abs(ref_tab[k][0] - x0) >= OUTER_PX)
@@ -202,12 +210,24 @@ def analyse(
         flux[n] = float(np.median(2 * np.pi * s.amp[sel] * s.sig_x[sel] * s.sig_y[sel])) if sel.any() else 0.0
     med_o, med_f = np.median(list(n_ord.values())), np.median(list(flux.values()))
     flags = {n: list(singles[n].flags) for n in names}
+    mixed = len(set(resaved.values())) > 1  # all photos at one (lower) size is a choice, not a defect
+    if not mixed and any(resaved.values()):
+        notes.append("all photos below the camera's full resolution")
     for n in names:
-        if resaved[n] and "re-saved at lower resolution" not in flags[n]:
+        if mixed and resaved[n] and "re-saved at lower resolution" not in flags[n]:
             flags[n].append("re-saved at lower resolution")
+        if not mixed and "re-saved at lower resolution" in flags[n]:
+            flags[n].remove("re-saved at lower resolution")
         if n_ord[n] < 0.8 * med_o or flux[n] < 0.7 * med_f:
             flags[n].append("weak spectrum compared with the other photos")
-    good = [n for n in names if not flags[n]]
+    # saturated cores are measured by their clipped centroids (accepted): that flag alone does not drop a photo
+    def blocking(fl):
+        return [f for f in fl if options.saturated_excludes or "saturated" not in f]
+
+    good = [n for n in names if not blocking(flags[n])]
+    if not good:
+        notes.append("every photo is flagged: all used for the order choice")
+        good = list(names)
     if ref not in good:
         notes.append(f"reference photo {ref} is flagged")
 
@@ -216,7 +236,7 @@ def analyse(
     x0 = spots[ref].x0
     P = {n: pairs(tabs[n], tabs[ref], regs[n].H_rot) for n in names}
     P_h = {n: pairs(tabs[n], tabs[ref], regs[n].H) for n in names}
-    orders = choose_orders([P[n] for n in good], tabs[ref], x0)
+    orders = choose_orders([P[n] for n in good], tabs[ref], x0, min_share=options.order_share)
     R = {n: rotation(P[n], orders, tabs[ref], x0) for n in names}
     for n in names:
         R[n]["camera_h"] = rotation(P_h[n], orders, tabs[ref], x0)["rot"]
@@ -253,7 +273,7 @@ def analyse(
             image_rot=R[n]["rot"],
             image_rot_err=R[n]["err"],
         )
-    main = [n for n in names if not photos[n]["flags"]]
+    main = [n for n in names if not blocking(photos[n]["flags"])]
     groups = {L: [n for n in main if settings[n] == L] for L in labels}
     empty = [L for L in labels if not groups[L]]
     if empty:

@@ -47,7 +47,9 @@ def prep(rgb, channel="green"):
     hp = g - ndi.gaussian_filter(g, 8)
     r, gg, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     las = {"green": gg - 0.5 * (r + b), "red": r - 0.5 * (gg + b), "blue": b - 0.5 * (r + gg)}[channel]
-    return hp, ndi.maximum_filter(ndi.gaussian_filter(las, 3), 25)
+    las = ndi.gaussian_filter(las, 3)
+    las = las - ndi.gaussian_filter(las, 50)  # spots and speckle, not the smooth glow lighting the whole wall
+    return hp, ndi.maximum_filter(las, 25)
 
 
 def _patch(hp, x, y):
@@ -79,9 +81,13 @@ def robust_h(src, dst, n_iter=8):
     """Homography from patch positions, refitted with outlying patches down-weighted."""
     disp = src - dst
     w = (np.hypot(*(disp - np.median(disp, 0)).T) < 4.0).astype(float)
+    if w.sum() < 8:  # noisy photo / camera moved: start from all patches instead (a poor fit shows up in the rms)
+        w = np.ones(len(src))
     for _ in range(n_iter):
         H = fit_h(src, dst, np.sqrt(w))
         r = np.hypot(*(apply_h(H, src) - dst).T)
+        if (w > 0).sum() < 8:
+            break
         s = 1.4826 * np.median(r[w > 0]) + 1e-3
         w = np.where(r < 2.0 * s, 1.0, 2.0 * s / np.maximum(r, 1e-9)) * (r < 6 * s) * (w > 0)
     return H, r, w > 0

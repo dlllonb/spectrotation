@@ -16,6 +16,11 @@ from . import style
 from .geometry import Model
 
 
+def _num(x, fmt):
+    """Number for mathtext labels; non-finite values (e.g. an infinite geometry error) shown as ?."""
+    return format(x, fmt) if np.isfinite(x) else "?"
+
+
 def _minor(ax, x=True):
     ax.yaxis.set_minor_locator(AutoMinorLocator())
     if x:
@@ -141,10 +146,10 @@ def single_photo(res, photo, targets, cal, geometry=None):
         rows = [
             ("Photo", res.photo.replace("IMG_", "").replace("_", " "), False),
             ("Grid angle vs chord", f"${res.theta_deg:+.4f}^\\circ$", True),
-            ("  statistical (fit)", f"$\\pm{res.stat_err_deg:.4f}^\\circ$", False),
+            ("  statistical (fit)", f"$\\pm{_num(res.stat_err_deg, '.4f')}^\\circ$", False),
         ]
         if g is not None:
-            rows.append(("  geometry", f"$\\pm{g:.4f}^\\circ$", False))
+            rows.append(("  geometry", f"$\\pm{_num(g, '.4f')}^\\circ$", False))
         rows += [
             ("Grid to screen", f"${res.describe['grid_to_screen_m']:.2f}$ m", False),
             ("Target separation", f"${res.target_separation_m:.2f}$ m", False),
@@ -215,7 +220,7 @@ def photo_angles(multi):
             ax.text(
                 0.5 * (bounds[k] + bounds[k + 1]),
                 s["theta"] - 0.02,
-                f"${s['theta']:+.3f}$\n$\\pm{s['theta_err']:.3f}$",
+                f"${_num(s['theta'], '+.3f')}$\n$\\pm{_num(s['theta_err'], '.3f')}$",
                 ha="center",
                 va="top",
                 fontsize=8.5,
@@ -232,6 +237,8 @@ def photo_angles(multi):
         ax.set_xlim(-0.5, len(names) - 0.5)
         ax.set_ylabel("Grid angle rel. to chord (deg)")
         v = [multi.photos[n]["combined"] for n in names] + [multi.photos[n]["single"] for n in names]
+        v = np.asarray(v, float)
+        v = v[np.isfinite(v)] if np.isfinite(v).any() else np.zeros(1)
         pad = max(0.1, 0.35 * np.ptp(v))
         ax.set_ylim(min(v) - pad, max(v) + 0.6 * pad)
         ax.yaxis.set_minor_locator(AutoMinorLocator())
@@ -282,7 +289,7 @@ def rotations(multi, encoder=None):
                 ax.hlines(e, k - 0.32, k + 0.32, color=style.TRUE, lw=1.1, zorder=4)
                 az.hlines(e - s["rotation"], k - 0.32, k + 0.32, color=style.TRUE, lw=1.1, zorder=4)
             if L != first:
-                txt = f"${s['rotation']:+.3f}^\\circ$\n$\\pm{s['rotation_err']:.3f}^\\circ$"
+                txt = f"${_num(s['rotation'], '+.3f')}^\\circ$\n$\\pm{_num(s['rotation_err'], '.3f')}^\\circ$"
                 ax.annotate(
                     txt,
                     (k, s["rotation"]),

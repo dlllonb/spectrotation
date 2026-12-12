@@ -87,7 +87,11 @@ def _find_row_band(photo: Photo, channel: str = "green", band_px: float = 250.0)
     keep = np.ones(len(X), bool)
     for it in range(6):
         r = X[:, 1] - np.polyval(c, X[:, 0] - Z[0])
-        keep = (np.abs(r) < (25 if it < 2 else 6)) & (np.abs(X[:, 0] - Z[0]) < 900 + 900 * it)
+        new = (np.abs(r) < (25 if it < 2 else 6)) & (np.abs(X[:, 0] - Z[0]) < 900 + 900 * it)
+        if new.sum() < 3:  # nothing along this line (a strongly tilted row): stop, the tilted search takes over
+            keep = new if it == 0 else keep
+            break
+        keep = new
         c = np.polyfit(X[keep, 0] - Z[0], X[keep, 1], 2)
     xy = X[keep]
     out = dict(x0=float(Z[0]), y0=float(np.polyval(c, 0.0)), seeds=xy[np.argsort(xy[:, 0])], quad=c)

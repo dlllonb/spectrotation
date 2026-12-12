@@ -15,7 +15,7 @@ from spectrotation.register import Registration
 from spectrotation.single import Options, measure_spots
 
 F = Path(__file__).parent / "fixtures"
-LEGACY = Options(positions="fit", weights="distance", sigma=(0.3, 2.0))
+LEGACY = Options(positions="fit", weights="distance", sigma=(0.3, 2.0), order_share=1.0, saturated_excludes=True)
 
 
 @pytest.fixture(scope="module")
@@ -110,10 +110,18 @@ def test_combined_is_consistent(legacy):
 def test_default_options_agree(inputs, legacy):
     """Package-default single-image settings change the absolute angles a little; the rotations only through the
     conversion factor (the reference photo's model fit)."""
-    new = run(inputs, Options())
+    new = run(inputs, Options(order_share=1.0, saturated_excludes=True))
     for L in legacy.settings:
         assert new.settings[L]["rotation"] == pytest.approx(legacy.settings[L]["rotation"], abs=2e-4)
         assert new.settings[L]["theta"] == pytest.approx(legacy.settings[L]["theta"], abs=0.002)
+
+
+def test_selection_defaults_small_effect(inputs, legacy):
+    """v0.1.4 selection defaults (orders in 80 % of photos; saturation alone does not drop a photo) move the 12-10
+    rotations by ~0.002 deg, well inside their 0.004-0.006 deg errors."""
+    new = run(inputs, LEGACY.__class__(**{**LEGACY.__dict__, "order_share": 0.8, "saturated_excludes": False}))
+    for L in legacy.settings:
+        assert new.settings[L]["rotation"] == pytest.approx(legacy.settings[L]["rotation"], abs=0.003)
 
 
 def test_encoder_report(legacy):
