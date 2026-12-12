@@ -58,9 +58,12 @@ def _params():
     return prm
 
 
+CLAHE = ((3.0, 16), (2.0, 64))  # (clip limit, tiles): local contrast for boards in lit and in dark / dim photos
+
+
 def _gray(photo) -> np.ndarray:
-    g = cv2.cvtColor(np.clip(photo.rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2GRAY)
-    return cv2.createCLAHE(clipLimit=3.0, tileGridSize=(16, 16)).apply(g)
+    """Plain grey image (uint8); local contrast is applied per detection attempt (see _find_any)."""
+    return cv2.cvtColor(np.clip(photo.rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2GRAY)
 
 
 def find_boards(gray, spec: BoardSpec, legacy: bool, min_markers: int = 4):
@@ -96,12 +99,18 @@ def find_boards(gray, spec: BoardSpec, legacy: bool, min_markers: int = 4):
 
 
 def _find_any(gray, spec: BoardSpec, legacy: bool):
-    """find_boards at the photo's scale and on a 2x upsampled copy (small boards, wide lenses, resized photos):
-    whichever gives more corners."""
-    a = find_boards(gray, spec, legacy)
-    up = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-    b = [(c / 2.0, i) for c, i in find_boards(up, spec, legacy)]
-    return b if sum(len(i) for _, i in b) > sum(len(i) for _, i in a) else a
+    """find_boards with two local-contrast settings, each at the photo's scale and on a 2x upsampled copy (small
+    boards, wide lenses, resized or dark photos): whichever attempt gives the most corners."""
+    best, nb = [], -1
+    for clip, tiles in CLAHE:
+        g = cv2.createCLAHE(clipLimit=clip, tileGridSize=(tiles, tiles)).apply(gray)
+        for f in (1, 2):
+            gg = g if f == 1 else cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+            found = [(c / f, i) for c, i in find_boards(gg, spec, legacy)]
+            n = sum(len(i) for _, i in found)
+            if n > nb:
+                best, nb = found, n
+    return best
 
 
 def board_pose(spec: BoardSpec, legacy: bool, corners, ids, f_px: float, size) -> dict:
