@@ -267,11 +267,15 @@ def analyse(
     def blocking(fl):
         return [f for f in fl if options.saturated_excludes or "saturated" not in f]
 
-    good = [n for n in names if not blocking(flags[n])]
-    if not good:
+    if options.photo_use not in ("unflagged", "all"):
+        raise ValueError(f"photo_use must be 'unflagged' or 'all', not {options.photo_use!r}")
+    use_all = options.photo_use == "all"
+    sel = [n for n in names if not blocking(flags[n])]  # the order choice: which orders to compare, not which photos
+    if not sel:
         notes.append("every photo is flagged: all used for the order choice")
-        good = list(names)
-    if ref not in good:
+        sel = list(names)
+    good = list(names) if use_all else sel  # the zero and the single-image scatter
+    if ref not in sel:
         notes.append(f"reference photo {ref} is flagged")
 
     # ---- rotations in the image
@@ -279,7 +283,7 @@ def analyse(
     x0 = spots[ref].x0
     P = {n: pairs(tabs[n], tabs[ref], regs[n].H_rot) for n in names}
     P_h = {n: pairs(tabs[n], tabs[ref], regs[n].H) for n in names}
-    orders = choose_orders([P[n] for n in good], tabs[ref], x0, min_share=options.order_share)
+    orders = choose_orders([P[n] for n in sel], tabs[ref], x0, min_share=options.order_share)
     R = {n: rotation(P[n], orders, tabs[ref], x0) for n in names}
     for n in names:
         R[n]["camera_h"] = rotation(P_h[n], orders, tabs[ref], x0)["rot"]
@@ -319,7 +323,8 @@ def analyse(
             image_rot=R[n]["rot"],
             image_rot_err=R[n]["err"],
         )
-    main = [n for n in names if not blocking(photos[n]["flags"])]
+    unflagged = [n for n in names if not blocking(photos[n]["flags"]) and np.isfinite(R[n]["rot"])]
+    main = [n for n in names if np.isfinite(R[n]["rot"])] if use_all else unflagged
     groups = {L: [n for n in main if settings[n] == L] for L in labels}
     empty = [L for L in labels if not groups[L]]
     if empty:
@@ -342,11 +347,16 @@ def analyse(
 
     main_rot = means(lambda n: R[n]["rot"])
     sr = sig_rot if np.isfinite(sig_rot) else float(np.median([R[n]["err"] for n in main]))
-    allw = means(
-        lambda n: R[n]["rot"],
-        use=[n for n in names if np.isfinite(R[n]["rot"])],
-        weights=lambda n: 1 / (R[n]["err"] ** 2 + sr**2),
-    )
+    if use_all:  # the other way round: how far the unflagged photos alone would move each setting
+        allw = means(lambda n: R[n]["rot"], use=unflagged)
+        has_unf = {L: any(settings[n] == L for n in unflagged) for L in labels}
+        allw = {L: (allw[L] if has_unf[L] and has_unf[labels[0]] else main_rot[L]) for L in labels}
+    else:
+        allw = means(
+            lambda n: R[n]["rot"],
+            use=[n for n in names if np.isfinite(R[n]["rot"])],
+            weights=lambda n: 1 / (R[n]["err"] ** 2 + sr**2),
+        )
     variant = {k: means(lambda n, k=k: R[n][k]) for k in ("unclipped", "clipped_fit", "left", "right", "camera_h")}
     nj = len(orders)
     jk = [

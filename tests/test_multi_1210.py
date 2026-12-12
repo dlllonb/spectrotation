@@ -154,3 +154,18 @@ def test_model_conversion_small_angles(inputs, legacy):
     new = run(inputs, LEGACY.__class__(**{**LEGACY.__dict__, "conversion": "model"}))
     for L in legacy.settings:
         assert new.settings[L]["rotation"] == pytest.approx(legacy.settings[L]["rotation"], abs=5e-4)
+
+
+def test_all_photos(inputs, legacy):
+    """photo_use='all' (no frame selection): the re-saved and weak 12-10 photos enter the means too. Each rotation
+    stays within its own error of the blind (unflagged-only) value, and the flagged-photos term measures the move."""
+    new = run(inputs, LEGACY.__class__(**{**LEGACY.__dict__, "photo_use": "all"}))
+    for L, s in legacy.settings.items():
+        n = new.settings[L]
+        assert n["n"] >= s["n"]
+        if L != "Set 1":
+            assert n["rotation"] == pytest.approx(s["rotation"], abs=s["rotation_err"])
+            move = abs(n["rotation"] - s["rotation"])
+            assert n["budget"]["Flagged photos (in vs out)"] == pytest.approx(move, abs=2e-4)
+    with pytest.raises(ValueError):
+        run(inputs, LEGACY.__class__(**{**LEGACY.__dict__, "photo_use": "some"}))

@@ -134,7 +134,10 @@ def cmd_measure(a):
         range(len(names)), key=lambda i: list(dict.fromkeys(settings[n] for n in names)).index(settings[names[i]])
     )
     paths, names = [paths[i] for i in order], [names[i] for i in order]
-    res = multi_measure(paths, settings, tg, cal)
+    from .single import Options
+
+    opts = Options(photo_use="all" if a.all_photos else "unflagged")
+    res = multi_measure(paths, settings, tg, cal, options=opts)
     encoder = {r[0].strip(): float(r[1]) for r in _csv(a.encoder)} if a.encoder else None
     report = None
     if encoder:
@@ -143,6 +146,7 @@ def cmd_measure(a):
         report = encoder_comparison(res, encoder)
     summary = dict(
         mode="multiple images",
+        photo_use=opts.photo_use,
         reference=res.reference,
         factor=res.factor,
         factor_sys=res.factor_sys,
@@ -244,6 +248,8 @@ def main(argv=None):
     m.add_argument("--settings")
     m.add_argument("--encoder", help="comparison only")
     m.add_argument("--all-m1", action="store_true", help="also the single-image plot of every photo")
+    m.add_argument("--all-photos", action="store_true",
+                   help="use every photo in the means (no frame selection); flags kept as labels")
     m.add_argument("-o", "--output", default="spectrotation_out")
     a = ap.parse_args(argv)
     if a.cmd == "calibrate":

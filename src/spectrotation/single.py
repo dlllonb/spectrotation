@@ -32,6 +32,11 @@ class Options:
     # multiple images: image rotation -> grid rotation through the model's curve ("model"; exact at large rotations)
     # or the small-angle factor ("linear", v0.1.3; off by ~1 % of the rotation at 15-20 deg on 12-11)
     conversion: str = "model"
+    # multiple images: which photos enter the order choice, the zero and the setting means. "unflagged" (v0.1.3):
+    # photos with a blocking flag (poor fit, weak spectrum, single/multiple disagreement) are left out, all photos
+    # only for settings with no unflagged one. "all": every photo with a measurable rotation, flags kept as labels
+    # (no frame selection; bad photos show up as scatter and in the "flagged photos" budget term).
+    photo_use: str = "unflagged"
 
 
 @dataclass
