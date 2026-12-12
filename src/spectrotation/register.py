@@ -5,6 +5,12 @@ lights on/off mostly cancel); patches with laser light are dropped. A homography
 that are noisy in most photos are dropped; then a pure camera-rotation model H = K' R K^-1 (3 angles + a focal-length
 scale for focus breathing) is fitted. If the camera only rotated, the screen and the scene map with the same H, so
 spot positions can be moved into the reference photo's pixels with it.
+
+A photo taken from another camera position (moved more than COARSE_PX somewhere in the frame) is first brought
+close to the reference by a wall homography from feature matches (SIFT + RANSAC at 1/4 scale), and the patches are
+then phase-correlated on that warped photo. The screen is the wall, a plane, so the full homography maps the
+spectrum exactly for any camera move; the camera-rotation model does not apply to a moved camera, so for those
+photos H_rot = H (Registration.moved).
 """
 
 from __future__ import annotations
@@ -21,6 +27,9 @@ from skimage.registration import phase_cross_correlation
 from .io import load
 
 HW, STEP = 112, 160  # patch half width and grid step, full-frame px
+MIN_PATCHES = 20  # fewer good patches: the photo is not registered
+MAX_MOVED_RMS = 2.0  # px; a moved photo whose patches fit the wall homography worse than this is not registered
+COARSE_PX = 60.0  # px: a coarse match moving a frame corner further is a moved camera (patches alone follow ~20 px, 12-10)
 LASER_MAX = 8.0  # a patch with more laser signal than this is not used
 
 
@@ -124,24 +133,66 @@ class Registration:
     n_patches: int
     rms_h: float
     rms_rot: float
+    moved: bool = False  # registered across a camera move: coarse feature homography first, H_rot = H
+
+
+def _small_grey(rgb, scale=0.25):
+    import cv2
+
+    g = cv2.resize(rgb.mean(2).astype(np.uint8), None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return cv2.createCLAHE(2.0, (16, 16)).apply(g)
+
+
+def coarse_h(ref_small, rgb, scale=0.25, min_inliers=25):
+    """Photo -> reference pixels from SIFT matches on 1/4-scale images (RANSAC); None if too few matches."""
+    import cv2
+
+    sift = cv2.SIFT_create(6000)
+    ka, da = sift.detectAndCompute(ref_small, None)
+    kb, db = sift.detectAndCompute(_small_grey(rgb, scale), None)
+    if da is None or db is None or len(ka) < min_inliers or len(kb) < min_inliers:
+        return None
+    m = cv2.BFMatcher().knnMatch(db, da, k=2)
+    good = [x[0] for x in m if len(x) == 2 and x[0].distance < 0.75 * x[1].distance]
+    if len(good) < min_inliers:
+        return None
+    src = np.float32([kb[x.queryIdx].pt for x in good]) / scale
+    dst = np.float32([ka[x.trainIdx].pt for x in good]) / scale
+    H, inl = cv2.findHomography(src, dst, cv2.RANSAC, 8.0)
+    if H is None or inl is None or inl.sum() < min_inliers:
+        return None
+    return H / H[2, 2]
 
 
 def register(paths, reference, f_px: float, size, channel: str = "green", min_good_frac: float = 2 / 3) -> dict:
     """Registration of every photo to the reference photo: {name: Registration}. Photos are read one at a time."""
     names = [p.stem for p in map(_P, paths)]
     ref_name = _P(reference).stem
-    ref_hp, ref_las = prep(full_frame_rgb(reference, size), channel)
+    ref_rgb = full_frame_rgb(reference, size)
+    ref_hp, ref_las = prep(ref_rgb, channel)
+    ref_small = _small_grey(ref_rgb)
+    del ref_rgb
     W, H = size
     grid = [(x, y) for y in range(HW + 20, H - HW - 20, STEP) for x in range(HW + 20, W - HW - 20, STEP)]
     tex = np.array([ref_hp[y - HW : y + HW, x - HW : x + HW].std() for x, y in grid])
     las = np.array([ref_las[y - HW : y + HW, x - HW : x + HW].max() for x, y in grid])
     cand = np.array([c for c, t, l in zip(grid, tex, las) if t > np.percentile(tex, 25) and l < LASER_MAX], float)
     SRC = np.full((len(paths), len(cand), 2), np.nan)
+    moved = np.zeros(len(paths), bool)
+    corners = np.array([[0, 0], [W, 0], [0, H], [W, H]], float)
     for i, p in enumerate(paths):
         if names[i] == ref_name:
             SRC[i] = cand
             continue
-        hp, lz = prep(full_frame_rgb(p, size), channel)
+        rgb = full_frame_rgb(p, size)
+        Hc = coarse_h(ref_small, rgb)
+        if Hc is not None and np.abs(apply_h(Hc, corners) - corners).max() > COARSE_PX:
+            import cv2
+
+            moved[i] = True
+            rgb = cv2.warpPerspective(rgb, Hc, (W, H), flags=cv2.INTER_LINEAR)
+        hp, lz = prep(rgb, channel)
+        del rgb
         for j, (x, y) in enumerate(cand.astype(int)):
             if lz[y - HW : y + HW, x - HW : x + HW].max() >= LASER_MAX:
                 continue
@@ -149,6 +200,9 @@ def register(paths, reference, f_px: float, size, channel: str = "green", min_go
                 _patch(ref_hp, x, y), _patch(hp, x, y), upsample_factor=50, normalization=None
             )
             SRC[i, j] = (x - sh[1], y - sh[0])
+        if moved[i]:  # found in the warped photo: back to the photo's own pixels
+            ok = np.isfinite(SRC[i, :, 0])
+            SRC[i, ok] = apply_h(np.linalg.inv(Hc), SRC[i, ok])
     others = [i for i, n in enumerate(names) if n != ref_name]
     R1 = np.full((len(paths), len(cand)), np.nan)
     for i in others:
@@ -167,8 +221,21 @@ def register(paths, reference, f_px: float, size, channel: str = "green", min_go
             out[n] = Registration(np.eye(3), np.eye(3), np.zeros(3), 0.0, int(good.sum()), 0.0, 0.0)
             continue
         ok = good & np.isfinite(SRC[i, :, 0])
+        if ok.sum() < MIN_PATCHES:
+            bad = np.full((3, 3), np.nan)  # not registered: the photo's spots cannot be compared
+            out[n] = Registration(bad, bad, np.full(3, np.nan), float("nan"), int(ok.sum()), float("nan"),
+                                  float("nan"), bool(moved[i]))
+            continue
         src, dst = SRC[i, ok], cand[ok]
         Hm, r, keep = robust_h(src, dst)
+        rms_h = float(np.sqrt(np.mean(r[keep] ** 2)))
+        if moved[i] and (rms_h > MAX_MOVED_RMS or keep.sum() < MIN_PATCHES):
+            bad = np.full((3, 3), np.nan)  # the wall did not match across the move (refocus, exposure): not used
+            out[n] = Registration(bad, bad, np.full(3, np.nan), float("nan"), int(keep.sum()), rms_h, rms_h, True)
+            continue
+        if moved[i]:  # a moved camera: the wall homography (the rotation model does not apply)
+            out[n] = Registration(Hm, Hm, np.full(3, np.nan), float("nan"), int(keep.sum()), rms_h, rms_h, True)
+            continue
         Hr, prm, rr = rotation_model(src, dst, keep, f_px, size, 1.0 / (psig[ok] ** 2 + 0.05**2))
         out[n] = Registration(
             Hm,
@@ -176,7 +243,7 @@ def register(paths, reference, f_px: float, size, channel: str = "green", min_go
             np.degrees(prm[:3]),
             float(prm[3] * 1e6),
             int(keep.sum()),
-            float(np.sqrt(np.mean(r[keep] ** 2))),
+            rms_h,
             float(np.sqrt(np.mean(rr[keep] ** 2))),
         )
     return out

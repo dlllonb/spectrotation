@@ -233,7 +233,8 @@ def cmd_measure(a):
         print(f"network (all pairs; chi2 {N['chi2']:.1f} for {N['dof']} dof, residuals in units of the photo error):")
         for L, s in N["settings"].items():
             print(f"  {L}: rotation w.r.t. {labels[0]} {s['rotation']:+.4f} +- {s['err']:.4f} deg "
-                  f"(photos {s['photo_err']:.4f}, conversion {s['conversion_err']:.4f}; {s['n_obs']} pairs)")
+                  f"(photos {s['photo_err']:.4f}, other {s.get('other_photo_err', 0):.4f}, "
+                  f"conversion {s['conversion_err']:.4f}; {s['n_obs']} pairs)")
         for note in N.get("notes", []):
             print(f"  note: {note}")
     flagged = {n: p["flags"] for n, p in res.photos.items() if p["flags"]}

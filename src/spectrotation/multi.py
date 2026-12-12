@@ -39,8 +39,11 @@ def order_table(spots: sp.Spots, positions: str = "fit"):
 
 
 def pairs(tab, ref_tab, H):
-    """{m: (x_ref, dy)}: the photo's spot moved into the reference's pixels, minus the reference spot."""
+    """{m: (x_ref, dy)}: the photo's spot moved into the reference's pixels, minus the reference spot (none for an
+    unregistered photo)."""
     out = {}
+    if not np.all(np.isfinite(H)):
+        return out
     for k, (x, y, clip) in tab.items():
         if k in ref_tab:
             q = apply_h(H, [x, y])[0]
@@ -277,6 +280,8 @@ def analyse(
             flags[n].append("re-saved at lower resolution")
         if not mixed and "re-saved at lower resolution" in flags[n]:
             flags[n].remove("re-saved at lower resolution")
+        if n in regs and not np.all(np.isfinite(regs[n].H_rot)):
+            flags[n].append("not registered: the camera moved and the wall did not match")
         if n_ord[n] < 0.8 * med_o or flux[n] < 0.7 * med_f:
             flags[n].append("weak spectrum compared with the other photos")
     # saturated cores are measured by their clipped centroids (accepted): that flag alone does not drop a photo
@@ -493,46 +498,70 @@ def solve_network(labels, obs, min_err=1e-4):
 
 def network(names, settings, spots, regs, singles, cal, targets, base: MultiResult, *, lit=None, resaved=None,
             options: Options = Options()) -> dict:
-    """Every setting as the reference in turn (its best photo); all pairwise rotations; their least-squares fit.
+    """Every setting against every other, in IMAGE rotations, all in the reference photo's pixel frame.
 
-    The image-to-grid conversion is a scale common to all pairs (it cancels in the closure); it is added to each
-    setting's network angle as F_sys / F of the angle, as in the direct budget."""
+    For each setting L in turn, its best photo (mapped into the reference frame) is the comparison pattern: every
+    photo's image rotation from it, over the base result's orders; each pair = setting mean minus L's mean, error from
+    the two settings' photo scatter. The setting image angles are a least-squares fit to all pairs (closure tests the
+    photo measurement only), then converted once with the base conversion curve. Per setting: the fitted photo error,
+    the base result's other photo terms (centroid, orders, registration, ...) and the conversion term."""
     labels = list(dict.fromkeys(settings[n] for n in names))
+    ref0 = base.reference
+    tabs = {n: order_table(spots[n], options.positions) for n in names}
+    x0 = spots[ref0].x0
+    orders = base.orders
+    groups = {L: [n for n in base.settings[L].get("photos", []) if n in tabs] for L in labels}
+    sr = base.sigma_rot_image if np.isfinite(base.sigma_rot_image) else 0.01
     obs, notes = [], []
     for L in labels:
-        if L == labels[0]:
-            res, ref = base, base.reference
-        else:
-            cand = [n for n in names if settings[n] == L]
-            ref = pick_reference(cand, settings, singles)
-            order = cand + [n for n in names if settings[n] != L]
-            try:
-                res = analyse(order, settings, spots, _rebase(regs, ref), singles, cal, targets, reference=ref, lit=lit,
-                              resaved=resaved, options=options, geometry=False)
-            except (RuntimeError, ValueError, np.linalg.LinAlgError) as e:
-                notes.append(f"{L} as reference: {e}")
+        cand = [n for n in (groups[L] or [n for n in names if settings[n] == L]) if np.all(np.isfinite(regs[n].H_rot))]
+        if not cand:
+            notes.append(f"{L} as reference: no registered photo")
+            continue
+        refL = ref0 if ref0 in cand else pick_reference(cand, settings, singles)
+        H = regs[refL].H_rot
+        tabL = {k: (*apply_h(H, [x, y])[0], c) for k, (x, y, c) in tabs[refL].items()}
+        rot = {}
+        for n in names:
+            r = rotation(pairs(tabs[n], tabL, regs[n].H_rot), orders, tabL, x0)["rot"]
+            if np.isfinite(r):
+                rot[n] = r
+        v = {M: np.array([rot[n] for n in groups[M] if n in rot]) for M in labels}
+        if len(v[L]) == 0:
+            notes.append(f"{L} as reference: no photo of it measurable")
+            continue
+
+        def sd(a):
+            return float(np.std(a, ddof=1)) if len(a) >= 3 else sr
+
+        for M in labels:
+            if M == L or len(v[M]) == 0:
                 continue
-        for M, st in res.settings.items():
-            if M == L or not (np.isfinite(st.get("rotation", np.nan)) and np.isfinite(st.get("rotation_err", np.nan))):
-                continue
-            conv = st["budget"].get("Image-to-grid conversion", 0.0)
-            tot = st["rotation_err"]
-            obs.append(dict(ref=L, to=M, rotation=float(st["rotation"]), err=float(tot), conversion_err=float(conv),
-                            photo_err=float(np.sqrt(max(tot**2 - conv**2, 0.0))), reference_photo=ref,
-                            orders=len(res.orders)))
+            e = float(np.sqrt(sd(v[M]) ** 2 / len(v[M]) + sd(v[L]) ** 2 / len(v[L])))
+            obs.append(dict(ref=L, to=M, rotation=float(v[M].mean() - v[L].mean()), photo_err=e,
+                            reference_photo=refL, n_to=len(v[M]), n_ref=len(v[L])))
     present = [L for L in labels if any(o["to"] == L or o["ref"] == L for o in obs)]
     if labels[0] not in present or len(present) < 2:
         return dict(settings={}, observations=obs, chi2=float("nan"), dof=0, notes=notes + ["no network"])
-    phi, err, r, chi2, dof = solve_network(present, obs)
+    th, eth, r, chi2, dof = solve_network(present, obs)
     for o, x in zip(obs, r):
         o["residual_sigma"] = x
+    curve = conversion_curve(cal, singles[ref0], orders, x0) if options.conversion == "model" else None
+    conv = _Converter(base.factor, curve)
     rel = base.factor_sys / base.factor
     out = {}
     for L in present:
-        conv = abs(phi[L]) * rel
-        out[L] = dict(rotation=phi[L], photo_err=err[L], conversion_err=float(conv),
-                      err=float(np.hypot(err[L], conv)), n_obs=sum(o["to"] == L or o["ref"] == L for o in obs))
-    return dict(settings=out, observations=obs, chi2=chi2, dof=dof, notes=notes)
+        phi = float(conv(th[L]))
+        pe = float(eth[L] / conv.slope(th[L])) if L != labels[0] else 0.0
+        b = base.settings[L].get("budget", {})
+        other = [b.get(k, 0.0) for k in ("Flagged photos (in vs out)", "Centroid method", "Order selection",
+                                          "Left vs right orders", "Camera registration", "Lighting (lit vs unlit)")]
+        conv_e = abs(phi) * rel
+        sys_e = float(np.sqrt(sum(x * x for x in other)))
+        out[L] = dict(rotation=phi, image_rotation=float(th[L]), photo_err=pe, other_photo_err=sys_e,
+                      conversion_err=float(conv_e), err=float(np.sqrt(pe**2 + sys_e**2 + conv_e**2)),
+                      n_obs=sum(o["to"] == L or o["ref"] == L for o in obs))
+    return dict(settings=out, observations=obs, chi2=chi2, dof=dof, space="image", notes=notes)
 
 
 def pick_reference(names, settings, singles) -> str:

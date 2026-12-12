@@ -243,3 +243,29 @@ def test_network_and_absolute_errors_1210(inputs):
         assert N["settings"][L]["rotation"] == pytest.approx(s["rotation"], abs=0.002), L
         if L != "Set 1":
             assert s["theta_err"] >= s["rotation_err"]
+
+
+def test_combine_runs():
+    """Two cameras, three camera positions: runs tie together through shared settings; a scale difference between
+    the cameras shows up in chi2 and widens the errors."""
+    from spectrotation.combine import joint
+
+    def run(vals, first, ce=0.01):
+        S = {first: dict(rotation=0.0, rotation_err=0.0, budget={})}
+        for L, v in vals.items():
+            S[L] = dict(rotation=v, rotation_err=float(np.hypot(0.005, ce * abs(v))),
+                        budget={"Image-to-grid conversion": ce * abs(v)})
+        return dict(settings=S)
+
+    true = {"1": 0.0, "2": -0.8, "3": -0.6, "4": 19.0, "8": 0.4, "9": 8.8}
+    rel = lambda ks, f, s=1.0: {k: s * (true[k] - true[f]) for k in ks}  # noqa: E731
+    runs = {"c1a": run(rel(["2"], "1"), "1"), "c1b": run(rel(["9"], "8"), "8"),
+            "c2a": run(rel(["2", "3", "4"], "1"), "1"), "c2b": run(rel(["1", "2", "9"], "8"), "8")}
+    J = joint(runs, order=["1", "2", "3", "4", "8", "9"])
+    assert not J["unconnected"]
+    for L in true:
+        assert J["settings"][L]["rotation"] == pytest.approx(true[L], abs=1e-6)
+    runs["c2a"] = run(rel(["2", "3", "4"], "1", 1.02), "1")  # cam2 2 % scale off
+    J2 = joint(runs, order=["1", "2", "3", "4", "8", "9"])
+    assert J2["settings"]["4"]["rotation"] == pytest.approx(19.38, abs=0.01)  # only cam2 measured 4
+    assert J2["settings"]["4"]["err"] > J["settings"]["4"]["err"]
