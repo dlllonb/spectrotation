@@ -381,16 +381,19 @@ def budget(items: dict, title: str):
     """m6: one budget, largest term first, total as a grey bar on top, values written past the bars."""
     items = dict(items)
     total = items.pop("Total")
-    rows = [("Total", total)] + sorted(items.items(), key=lambda t: -t[1])
+    rows = [("Total", total)] + sorted(items.items(), key=lambda t: -t[1] if np.isfinite(t[1]) else -np.inf)
+    fin = [v for _, v in rows if np.isfinite(v)]
+    top = max(fin) if fin else 1.0  # an infinite term (e.g. a one-board calibration) is drawn as ? at the axis end
+    rows_plot = [(k, v if np.isfinite(v) else top) for k, v in rows]
     with style.context():
         fig, ax = plt.subplots(figsize=(3.9, 0.28 * len(rows) + 0.9))
         y = np.arange(len(rows))[::-1]
-        ax.barh(y, [v for _, v in rows], height=0.62, color=[style.COMP] + [style.MAIN] * (len(rows) - 1))
-        for yy, (_, v) in zip(y, rows):
-            ax.text(v + 0.015 * total, yy, f"${v:.4f}^\\circ$", va="center", ha="left", fontsize=8)
+        ax.barh(y, [v for _, v in rows_plot], height=0.62, color=[style.COMP] + [style.MAIN] * (len(rows) - 1))
+        for yy, (_, v), (_, vp) in zip(y, rows, rows_plot):
+            ax.text(vp + 0.015 * top, yy, f"${_num(v, '.4f')}^\\circ$", va="center", ha="left", fontsize=8)
         ax.set_yticks(y, [k for k, _ in rows], fontsize=8.5)
         ax.tick_params(axis="y", which="both", left=False, right=False)
-        ax.set_xlim(0, 1.32 * total)
+        ax.set_xlim(0, 1.32 * top)
         ax.xaxis.set_minor_locator(AutoMinorLocator())
         ax.set_ylim(-0.6, len(rows) - 0.4)
         ax.set_xlabel("Uncertainty (deg)")

@@ -15,7 +15,8 @@ from spectrotation.register import Registration
 from spectrotation.single import Options, measure_spots
 
 F = Path(__file__).parent / "fixtures"
-LEGACY = Options(positions="fit", weights="distance", sigma=(0.3, 2.0), order_share=1.0, saturated_excludes=True)
+LEGACY = Options(positions="fit", weights="distance", sigma=(0.3, 2.0), order_share=1.0, saturated_excludes=True,
+                 conversion="linear")
 
 
 @pytest.fixture(scope="module")
@@ -110,7 +111,8 @@ def test_combined_is_consistent(legacy):
 def test_default_options_agree(inputs, legacy):
     """Package-default single-image settings change the absolute angles a little; the rotations only through the
     conversion factor (the reference photo's model fit)."""
-    new = run(inputs, Options(order_share=1.0, saturated_excludes=True))
+    new = run(inputs, Options(order_share=1.0, saturated_excludes=True,
+                 conversion="linear"))
     for L in legacy.settings:
         assert new.settings[L]["rotation"] == pytest.approx(legacy.settings[L]["rotation"], abs=2e-4)
         assert new.settings[L]["theta"] == pytest.approx(legacy.settings[L]["theta"], abs=0.002)
@@ -145,3 +147,10 @@ def test_uncompared_photo_uses_single_value(legacy):
     p = legacy.photos["7584"]
     assert np.isnan(p["image_rot"]) and np.isnan(p["crosscheck"])
     assert p["combined"] == p["single"]
+
+
+def test_model_conversion_small_angles(inputs, legacy):
+    """The model's conversion curve equals the linear factor for the 12-10 steps (<= 0.23 deg)."""
+    new = run(inputs, LEGACY.__class__(**{**LEGACY.__dict__, "conversion": "model"}))
+    for L in legacy.settings:
+        assert new.settings[L]["rotation"] == pytest.approx(legacy.settings[L]["rotation"], abs=5e-4)

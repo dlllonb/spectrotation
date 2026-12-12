@@ -29,6 +29,9 @@ class Options:
     # multiple images: does the "spots saturated" flag alone drop a photo from the order choice, zero and means?
     # (v0.1.3: True; the clipped-core centroids are accepted, and on 12-11 nearly every photo is saturated)
     saturated_excludes: bool = False
+    # multiple images: image rotation -> grid rotation through the model's curve ("model"; exact at large rotations)
+    # or the small-angle factor ("linear", v0.1.3; off by ~1 % of the rotation at 15-20 deg on 12-11)
+    conversion: str = "model"
 
 
 @dataclass

@@ -133,6 +133,49 @@ def conversion(cal: Calibration, ref: SingleResult, ref_spots: sp.Spots, options
     return f0, float(np.sqrt(sum(v**2 for v in contrib.values()))), contrib
 
 
+def conversion_curve(cal: Calibration, ref: SingleResult, orders, x0, span_deg=35.0, step_deg=0.5):
+    """Image rotation (the multiple-image estimator: asin of the slope over the chosen outer orders, in the
+    reference's pixels) for grid rotations from -span to +span, from the reference photo's fitted model.
+    Returns (grid deg, image deg); monotonic over the span for any sensible geometry."""
+    M = Model(cal)
+    p, anc = ref.fit.params, ref.fit.anchor
+    ms = np.array(sorted(orders), float)
+    a = M.predict(p, ms, anc)
+    z = M.predict(p, [0], anc)[0, 0]
+    phis = np.arange(-span_deg, span_deg + step_deg / 2, step_deg)
+    rots = []
+    for ph in phis:
+        b = M.predict(p, ms, anc, dpsi=np.radians(ph))
+        X, dY = a[:, 0] - z, b[:, 1] - a[:, 1]
+        c = np.linalg.lstsq(np.c_[X, np.ones(len(X))], dY, rcond=None)[0]
+        rots.append(np.degrees(np.arcsin(np.clip(c[0], -0.999, 0.999))))
+    return phis, np.array(rots)
+
+
+class _Converter:
+    """Image rotation -> grid rotation: linear (1/F, v0.1.3) or through the model's curve (large rotations)."""
+
+    def __init__(self, F, curve=None):
+        self.F, self.curve = F, curve
+        if curve is not None and not np.all(np.diff(curve[1]) > 0) and not np.all(np.diff(curve[1]) < 0):
+            self.curve = None  # not monotonic: fall back to the linear factor
+
+    def __call__(self, rot):
+        if self.curve is None or not np.isfinite(rot):
+            return rot / self.F
+        phis, rots = self.curve
+        o = np.argsort(rots)
+        return float(np.interp(rot, rots[o], phis[o]))
+
+    def slope(self, rot):
+        """Local image rotation per grid rotation at this image rotation (scales the error terms)."""
+        if self.curve is None or not np.isfinite(rot):
+            return self.F
+        phis, rots = self.curve
+        g = self(rot)
+        return float(np.interp(g, phis, np.gradient(rots, phis)))
+
+
 class _NoTargets:
     """Stand-in when only the model fit is needed."""
 
@@ -243,7 +286,10 @@ def analyse(
 
     # ---- conversion and the combination
     F, F_sys, _ = conversion(cal, singles[ref], spots[ref], options)
-    delta = {n: R[n]["rot"] / F for n in names}
+    conv = _Converter(F, conversion_curve(cal, singles[ref], orders, x0) if options.conversion == "model" else None)
+    if options.conversion == "model" and conv.curve is None:
+        notes.append("model conversion curve not monotonic: linear factor used")
+    delta = {n: conv(R[n]["rot"]) for n in names}
     groups = {L: [n for n in good if settings[n] == L] for L in labels}
     sig1 = _pooled([[singles[n].theta_deg for n in g] for g in groups.values()])
     if not np.isfinite(sig1):
@@ -334,10 +380,11 @@ def analyse(
                 "Camera registration": abs(variant["camera_h"][L] - v),
                 "Lighting (lit vs unlit)": light if mixed else 0.0,
             }
-            b = {k: float(x / F) for k, x in b.items()}
-            b["Image-to-grid conversion"] = float(abs(v / F) * F_sys / F)
+            Fl = conv.slope(v)
+            b = {k: float(x / Fl) for k, x in b.items()}
+            b["Image-to-grid conversion"] = float(abs(conv(v)) * F_sys / F)
             b["Total"] = float(np.sqrt(sum(x**2 for x in b.values())))
-            entry.update(rotation=float(v / F), rotation_err=b["Total"], budget=b)
+            entry.update(rotation=float(conv(v)), rotation_err=b["Total"], budget=b)
         else:
             entry.update(rotation=0.0, rotation_err=0.0, budget={})
         out_settings[L] = entry
