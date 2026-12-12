@@ -180,3 +180,16 @@ def test_per_setting_scatter(inputs, legacy):
         if L != "Set 1":
             t = new.settings[L]["budget"]["Photo-to-photo scatter"]
             assert np.isfinite(t) and 0 < t < 0.02
+
+
+def test_pick_reference(inputs, legacy):
+    """reference='best': the first setting's photo with the most numbered orders (ties: lower rms)."""
+    from spectrotation.multi import pick_reference
+
+    cal, names, spots, regs, tg, settings, MU = inputs
+    singles = {n: measure_spots(spots[n], tg[n], cal, options=LEGACY, photo=n) for n in names}
+    ref = pick_reference(names, settings, singles)
+    first = [n for n in names if settings[n] == settings[names[0]]]
+    assert ref in first
+    assert len(singles[ref].orders) == max(len(singles[n].orders) for n in first)
+    assert ref != "7584"  # the weak 12-10 photo

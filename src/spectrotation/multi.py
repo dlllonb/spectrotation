@@ -430,6 +430,13 @@ def analyse(
     )
 
 
+def pick_reference(names, settings, singles) -> str:
+    """The photo of the first setting (in photo order) with the most numbered orders; ties: the lower fit rms."""
+    first = settings[names[0]]
+    cand = [n for n in names if settings[n] == first]
+    return max(cand, key=lambda n: (len(singles[n].orders), -singles[n].rms_px))
+
+
 def _stem(p):
     from pathlib import Path
 
@@ -461,8 +468,12 @@ def measure(
         singles[n] = measure_spots(spots[n], tg[n], cal, options=options, photo=n)
         lit[n], resaved[n] = ph.backlit(), ph.resaved
         del ph
+    if options.reference not in ("given", "best"):
+        raise ValueError(f"reference must be 'given' or 'best', not {options.reference!r}")
     ref = reference or (_stem(cal.reference_photo) if cal.reference_photo else names[0])
     ref = ref if ref in names else names[0]
+    if options.reference == "best" and not reference:
+        ref = pick_reference(names, settings, singles)
     regs = register(paths, paths[names.index(ref)], cal.f_px, cal.size, options.channel)
     return analyse(
         names,

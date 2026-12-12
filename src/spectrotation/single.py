@@ -42,6 +42,10 @@ class Options:
     # photos use the scatter pooled over the 3+ ones, so one setting with internal motion (e.g. two photos at two
     # positions) does not inflate every other setting's error.
     scatter: str = "pooled"
+    # multiple images: the reference photo (registration, order choice, conversion). "given": the calibration's
+    # reference photo (or the first photo). "best": the photo of the first setting with the most numbered orders
+    # (ties: the lower fit rms), so a weak or disturbed first frame does not become everyone's reference.
+    reference: str = "given"
 
 
 @dataclass

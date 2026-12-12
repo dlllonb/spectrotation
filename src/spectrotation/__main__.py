@@ -137,7 +137,8 @@ def cmd_measure(a):
     from .single import Options
 
     opts = Options(photo_use="all" if a.all_photos else "unflagged",
-                   scatter="per_setting" if a.per_setting_scatter else "pooled")
+                   scatter="per_setting" if a.per_setting_scatter else "pooled",
+                   reference="best" if a.best_reference else "given")
     res = multi_measure(paths, settings, tg, cal, options=opts)
     encoder = {r[0].strip(): float(r[1]) for r in _csv(a.encoder)} if a.encoder else None
     report = None
@@ -149,6 +150,7 @@ def cmd_measure(a):
         mode="multiple images",
         photo_use=opts.photo_use,
         scatter=opts.scatter,
+        reference_choice=opts.reference,
         reference=res.reference,
         factor=res.factor,
         factor_sys=res.factor_sys,
@@ -254,6 +256,8 @@ def main(argv=None):
                    help="use every photo in the means (no frame selection); flags kept as labels")
     m.add_argument("--per-setting-scatter", action="store_true",
                    help="photo-to-photo error of each rotation from its settings' own photos (3+), not pooled")
+    m.add_argument("--best-reference", action="store_true",
+                   help="reference photo: the first setting's photo with the most orders (not the calibration's)")
     m.add_argument("-o", "--output", default="spectrotation_out")
     a = ap.parse_args(argv)
     if a.cmd == "calibrate":
