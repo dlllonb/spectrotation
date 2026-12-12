@@ -24,6 +24,7 @@ from .register import apply_h
 from .single import Options, SingleResult, geometry_budget, measure_spots
 
 MIN_ORDERS = 4  # a photo with fewer of the fixed outer orders is not compared (single-image value used)
+NET_MAX_REF_DEG = 2.0  # network: settings further than this from the zero are compared, never used as reference
 OUTER_PX = 1500.0  # orders at least this far from the 0th (in the reference) are used for the rotation
 
 
@@ -500,7 +501,9 @@ def network(names, settings, spots, regs, singles, cal, targets, base: MultiResu
             options: Options = Options()) -> dict:
     """Every setting against every other, in IMAGE rotations, all in the reference photo's pixel frame.
 
-    For each setting L in turn, its best photo (mapped into the reference frame) is the comparison pattern: every
+    For each setting L within NET_MAX_REF_DEG of the zero in turn (the image-rotation estimator, dy against the
+    reference's x, is additive only between near-zero references: with a reference at 8-15 deg the pairs do not
+    close, 12-11 chi2 68000 / 16), its best photo (mapped into the reference frame) is the comparison pattern: every
     photo's image rotation from it, over the base result's orders; each pair = setting mean minus L's mean, error from
     the two settings' photo scatter. The setting image angles are a least-squares fit to all pairs (closure tests the
     photo measurement only), then converted once with the base conversion curve. Per setting: the fitted photo error,
@@ -514,6 +517,9 @@ def network(names, settings, spots, regs, singles, cal, targets, base: MultiResu
     sr = base.sigma_rot_image if np.isfinite(base.sigma_rot_image) else 0.01
     obs, notes = [], []
     for L in labels:
+        rL = base.settings[L].get("rotation", 0.0)
+        if L != labels[0] and not (np.isfinite(rL) and abs(rL) <= NET_MAX_REF_DEG):
+            continue  # the estimator (dy against the reference's x) is additive only for a near-zero reference
         cand = [n for n in (groups[L] or [n for n in names if settings[n] == L]) if np.all(np.isfinite(regs[n].H_rot))]
         if not cand:
             notes.append(f"{L} as reference: no registered photo")
