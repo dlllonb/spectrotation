@@ -211,12 +211,25 @@ def calibrate(
     screen_offset_mm: float = 0.0,
     channel: str = "green",
     min_corners: int = 20,
+    screen_normal: str = "boards",
+    line_photo=None,
+    line_region=None,
+    single_board_sd_deg: float = 3.0,
+    min_board_sd_deg: float = 1.0,
+    min_line_sd_deg: float = 0.25,
 ) -> tuple[Calibration, dict]:
     """Calibration from board photos and a reference photo of the spectrum.
 
     f_px: focal length in pixels (lens focal length / pixel pitch, corrected for focus distance).
     screen_boards: labels of the boards on the screen's plane (default: all found).
     min_corners: boards with fewer ChArUco corners (median over photos) are not used for the plane.
+    screen_normal: "boards" (v0.1.3: mean of the boards' normals; the boards' own normals are the orientation
+    systematic) or "combined": the boards and the wall's straight lines (wall.wall_normal on line_photo, e.g. a mean
+    photo; line_region optional) combined by inverse variance in the two angles. Each board counts as one estimate
+    with sd = the boards' spread (at least min_board_sd_deg; single_board_sd_deg for a single board); the lines with
+    their sd (bootstrap and selection spread; at least min_line_sd_deg: on 12-11 cam2 the full frame and a
+    hand-picked wall region differ by 0.24 deg). The orientation systematic is then +-1 sd of the combination about
+    each axis.
     Returns the Calibration and a report dict (board poses, reference fit) for the calibration plot.
     """
     if size is None:
@@ -229,20 +242,45 @@ def calibrate(
     nrm = np.mean([boards[b]["normal"] for b in use], 0)
     nrm /= np.linalg.norm(nrm)
     point = np.mean([boards[b]["centre_mm"] for b in use], 0)
+    alt = {f"board {b}": boards[b]["normal"].tolist() for b in use} if len(use) > 1 else {}
+    lines = None
+    if screen_normal not in ("boards", "combined"):
+        raise ValueError(f"screen_normal must be 'boards' or 'combined', not {screen_normal!r}")
+    if screen_normal == "combined":
+        from . import wall
+
+        if line_photo is None:
+            raise ValueError("screen_normal='combined' needs line_photo")
+        lp = load(line_photo, full_size=size)
+        g = cv2.cvtColor(np.clip(lp.rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2GRAY)
+        del lp
+        lines = wall.wall_normal(g, f_px, size, region=line_region)
+        ang = np.array([wall.normal_angles(boards[b]["normal"]) for b in use])
+        sd_b = np.maximum(ang.std(0, ddof=1), min_board_sd_deg) if len(use) > 1 else np.full(2, single_board_sd_deg)
+        sd_l = tuple(max(x, min_line_sd_deg) for x in lines["sd_deg"])
+        est = [(boards[b]["normal"], tuple(sd_b)) for b in use] + [(lines["normal"], sd_l)]
+        nrm, sd = wall.combine(est)
+        y, pch = wall.normal_angles(nrm)
+        alt = {
+            f"{s_:+d} sd about vertical": wall.normal_from_angles(y + s_ * sd[0], pch).tolist() for s_ in (-1, 1)
+        } | {f"{s_:+d} sd about horizontal": wall.normal_from_angles(y, pch + s_ * sd[1]).tolist() for s_ in (-1, 1)}
+        lines["combined_sd_deg"] = sd
+        lines["boards_sd_deg"] = tuple(float(x) for x in sd_b)
     cal = Calibration(
         f_px=float(f_px),
         size=tuple(size),
         board_point=point.tolist(),
         board_normal=nrm.tolist(),
         screen_offset_mm=float(screen_offset_mm),
-        alt_normals={f"board {b}": boards[b]["normal"].tolist() for b in use} if len(use) > 1 else {},
+        alt_normals=alt,
         reference_photo=Path(reference_photo).name,  # the name only: no local paths in saved files
     )
     ref = load(reference_photo, full_size=size)
     spots = sp.detect(ref, channel)
     fit = fit_reference(spots, Model(cal))
     cal.start = [float(v) for v in fit.params]
-    return cal, dict(boards=boards, legacy=legacy, screen_boards=use, reference_fit=fit, reference_spots=spots)
+    return cal, dict(boards=boards, legacy=legacy, screen_boards=use, reference_fit=fit, reference_spots=spots,
+                     lines=lines)
 
 
 def from_plane(
