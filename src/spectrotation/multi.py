@@ -320,7 +320,8 @@ def analyse(
     if not np.isfinite(sig1):
         sig1 = float(np.median([singles[n].stat_err_deg for n in good]))
         notes.append("no setting has 2+ good photos: single-image error from the fits")
-    Z = float(np.mean([singles[n].theta_deg - delta[n] for n in good]))
+    # the zero from every photo with both values (a photo without a multiple-image rotation must not make it nan)
+    Z = float(np.mean([singles[n].theta_deg - delta[n] for n in good if np.isfinite(singles[n].theta_deg - delta[n])]))
     photos = {}
     for n in names:
         f = list(flags[n])
