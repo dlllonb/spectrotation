@@ -61,6 +61,25 @@ res = multi.measure(paths, {"IMG_7581": "Set 1", ...}, targets, cal)
 print(res.settings["Set 2"]["rotation"], res.settings["Set 2"]["rotation_err"])
 ```
 
+### Several camera positions or cameras
+- **Camera moves.** A photo taken from another camera position is detected (a wall homography from feature matches
+  moves a frame corner by more than 60 px), warped close to the reference, and registered on the wall patches; the
+  screen is part of the wall plane, so its spots move into the reference photo's pixels with that homography, for
+  the multiple-image comparison and for the single-image fit (the calibration's pose is the reference's). If the
+  wall does not match across the move (refocus, different exposure), the photo is flagged "not registered" and only
+  its single-image value is reported. One run can hold photos from several camera positions.
+- **All pairs** (`--network`): every setting within 2� of the zero is used as the comparison pattern in turn and
+  all setting angles are fitted to all pairs at once (closure chi2 in `results.json`, "network").
+- **Several runs** (`spectrotation.combine.joint`): runs (cameras, camera positions) are tied together through the
+  settings they share; one generalised least-squares fit gives every setting w.r.t. the first, with the correlations
+  inside a run (shared first-setting mean; one conversion scale) and the runs independent. Errors are widened by
+  chi2/dof when the runs disagree beyond their errors.
+```python
+from spectrotation.combine import joint
+J = joint({"cam1": json.load(open("cam1/results.json")), "cam2": json.load(open("cam2/results.json"))})
+print(J["settings"]["Set 4"], J["chi2"], J["dof"])
+```
+
 ## Outputs
 | Output | Meaning | Compare to |
 |---|---|---|
@@ -105,7 +124,9 @@ used and a note says so).
   parallel to them; this dominates the absolute error (~0.03°). Rotations are not affected.
 - The grid's horizontal tilt cannot be measured from the spectrum; it enters as a ±2° systematic.
 - Targets are given as pixels by hand; there is no automatic target detection or FARO input yet.
-- The camera must stay fixed: registration corrects only small camera rotations between photos.
+- Across a camera move the conversion (image to grid) of the reference position is used; its error is a scale of
+  ~1-2% on large rotations, and two cameras' scales can differ by that much (12-11). Small rotations are not affected.
+- A two-photo setting's error is its own spread if that is larger than the pooled photo scatter, else the pooled.
 
 ## Tests and data
 Photos are never part of the repo. Tests that need them read the folder from `SPECTROTATION_DATA` and are skipped
