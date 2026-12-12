@@ -193,3 +193,14 @@ def test_pick_reference(inputs, legacy):
     assert ref in first
     assert len(singles[ref].orders) == max(len(singles[n].orders) for n in first)
     assert ref != "7584"  # the weak 12-10 photo
+
+
+def test_outer_orders_adapt_to_a_short_side():
+    """The 0th near the frame's right edge: the right side reaches only 1200 px (no order beyond 1500 px), so its
+    outer limit becomes 600 px; the long left side keeps the 1500 px limit."""
+    from spectrotation.multi import outer
+
+    ref = {m: (3000.0 + 150.0 * m, 0.0, False) for m in range(-20, 9) if m}
+    o = outer(ref, 3000.0)
+    assert [m for m in ref if o[m] and m > 0] == [4, 5, 6, 7, 8]
+    assert [m for m in ref if o[m] and m < 0] == list(range(-20, -9))

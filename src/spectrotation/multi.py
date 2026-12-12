@@ -69,11 +69,24 @@ def clipped_fit(X, dY, x0):
     return float(np.degrees(np.arcsin(np.clip(c[0], -0.999, 0.999))))
 
 
+def outer(ref_tab, x0, outer_px=OUTER_PX, reach_share=0.5, min_per_side=2):
+    """Is each reference order "outer"? At least outer_px from the 0th; on a side with fewer than min_per_side such
+    orders (the 0th near one edge of the frame) the limit drops to reach_share of that side's reach."""
+    d = {k: v[0] - x0 for k, v in ref_tab.items()}
+    lim = {}
+    for sgn in (-1, 1):
+        side = [sgn * v for v in d.values() if sgn * v > 0]
+        lim[sgn] = outer_px
+        if sum(v >= outer_px for v in side) < min_per_side:
+            lim[sgn] = min(outer_px, reach_share * max(side, default=0.0))
+    return {k: abs(v) >= lim[1 if v > 0 else -1] and v != 0 for k, v in d.items()}
+
+
 def choose_orders(pair_sets, ref_tab, x0, outer_px=OUTER_PX, min_share=0.8):
     """Outer orders present in at least min_share of the photos (a photo missing one is still compared over the rest);
     orders whose scatter about the per-photo line is > 2x the median dropped."""
-    ms = sorted(k for k in ref_tab if abs(ref_tab[k][0] - x0) >= outer_px
-                and sum(k in p for p in pair_sets) >= min_share * len(pair_sets))
+    out = outer(ref_tab, x0, outer_px)
+    ms = sorted(k for k in ref_tab if out[k] and sum(k in p for p in pair_sets) >= min_share * len(pair_sets))
     if len(ms) < 4:
         raise RuntimeError(f"fewer than 4 outer orders found in {min_share:.0%} of the photos")
     X = np.array([ref_tab[k][0] for k in ms])
@@ -109,7 +122,8 @@ def rotation(p, orders, ref_tab, x0):
         out[side] = float(np.degrees(np.arcsin(np.clip((u @ w) / (u @ u), -0.999, 0.999)))) if sel.any() else rot
     free = np.array([not p[k][2] for k in ms])
     out["unclipped"] = plain_fit(X[free], dY[free], x0)[0] if free.sum() >= 4 else rot
-    allk = sorted(k for k in p if abs(ref_tab[k][0] - x0) >= OUTER_PX)
+    out_ = outer(ref_tab, x0)
+    allk = sorted(k for k in p if out_.get(k, False))
     out["clipped_fit"] = clipped_fit(np.array([ref_tab[k][0] for k in allk]), np.array([p[k][1] for k in allk]), x0)
     return out
 
