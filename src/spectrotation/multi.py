@@ -404,7 +404,11 @@ def analyse(
 
     def sd_of(L):
         v = [R[n]["rot"] for n in groups[L]]
-        return float(np.std(v, ddof=1)) if len(v) >= 3 else sr
+        if len(v) >= 3:
+            return float(np.std(v, ddof=1))
+        # two photos: their own spread when it is larger than the pooled scatter (12-11 "8A": two photos 0.64 deg
+        # apart had been given the pooled 0.002)
+        return float(max(sr, np.std(v, ddof=1))) if len(v) == 2 else sr
 
     def own_sd(L, ns, n1):
         if ns == 0 or n1 == 0:  # a setting without a measurable rotation

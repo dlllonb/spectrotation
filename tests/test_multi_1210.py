@@ -269,3 +269,21 @@ def test_combine_runs():
     J2 = joint(runs, order=["1", "2", "3", "4", "8", "9"])
     assert J2["settings"]["4"]["rotation"] == pytest.approx(19.38, abs=0.01)  # only cam2 measured 4
     assert J2["settings"]["4"]["err"] > J["settings"]["4"]["err"]
+
+
+def test_combine_covariance_within_a_run():
+    """Within one run the conversion is one scale (correlated with the rotations' signs) and the first setting's
+    mean is shared; between runs nothing is shared."""
+    from spectrotation.combine import _cov
+
+    obs = [dict(run="a", rotation=10.0, photo_err=0.01, conversion_err=0.1, first_err=0.004),
+           dict(run="a", rotation=-5.0, photo_err=0.01, conversion_err=0.05, first_err=0.004),
+           dict(run="b", rotation=10.0, photo_err=0.01, conversion_err=0.1, first_err=0.004)]
+    C = _cov(obs)
+    assert C[0, 0] == pytest.approx(0.01**2 + 0.1**2)
+    assert C[0, 1] == pytest.approx(0.004**2 - 0.1 * 0.05)  # opposite signs: the scale moves them apart
+    obs[1]["rotation"] = -0.5  # a small step: no conversion correlation (it must not set the scale)
+    assert _cov(obs)[0, 1] == pytest.approx(0.004**2)
+    assert C[0, 2] == 0 and C[1, 2] == 0
+    assert np.all(np.linalg.eigvalsh(C) > 0)
+    assert _cov(obs, photo_only=True)[0, 1] == pytest.approx(0.004**2)

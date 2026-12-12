@@ -5,8 +5,11 @@ the direct ones), so a run i contributes  rotation_i(L) = Phi(L) - Phi(first_i) 
 setting angles Phi (the first setting of the first run = 0) are a weighted least-squares fit to all of them; runs
 that share settings tie the camera positions together, no link is made by hand.
 
-Errors: each contribution carries its photo error and its conversion error (the conversion is a scale per run:
-independent between cameras and camera positions, each run's own estimate of the screen geometry). The fit's
+Errors: each contribution carries its photo error and its conversion error. Within one run they are correlated, and
+the fit uses the full covariance (generalised least squares): every value of a run shares the mean of the run's
+first setting (its photo error, from the first setting's own photos), and the conversion is one scale per run (its
+error fully correlated across the run's rotations of 2 deg or more, with the sign of each rotation). Between runs (cameras, camera
+positions: each its own photos and its own estimate of the screen geometry) they are independent. The fit's
 covariance is scaled by chi2/dof when the runs disagree by more than their errors (e.g. two cameras with different
 conversion scales), so a disagreement widens the result instead of being averaged away. The photo-only error is the
 same fit with photo errors alone (what the photos give if the conversion were exact), scaled by the closure of the
@@ -17,11 +20,15 @@ from __future__ import annotations
 
 import numpy as np
 
+LARGE_DEG = 2.0  # the conversion scale is correlated between a run's rotations from here up (below it the conversion
+# error is negligible and small steps, set by photo errors, must not set a camera's scale)
+
 
 def contributions(run: str, R: dict) -> list:
     """[(run, first, setting, rotation, photo_err, conversion_err)] from one results.json dict."""
     labels = list(R["settings"])
     first = labels[0]
+    first_err = _first_err(R)
     net = (R.get("network") or {}).get("settings", {})
     use_net = (R.get("network") or {}).get("space") == "image" and net
     out = []
@@ -39,13 +46,43 @@ def contributions(run: str, R: dict) -> list:
         if v is None or not np.isfinite(v):
             continue
         out.append(dict(run=run, first=first, setting=L, rotation=float(v), photo_err=float(pe),
-                        conversion_err=float(ce), source="network" if use_net and L in net else "direct"))
+                        conversion_err=float(ce), first_err=min(first_err, float(pe)),
+                        source="network" if use_net and L in net else "direct"))
     return out
 
 
-def _fit(labels, obs, key_err, floor=1e-4, scale_from=None):
-    """Weighted least squares; covariance scaled by chi2/dof (>= 1) of the contributions selected by scale_from
-    (default: all)."""
+def _first_err(R: dict) -> float:
+    """Photo error of the run's first-setting mean (shared by all its rotations): sd of the first setting's photos
+    (their multiple-image values) / sqrt(n), from 3 photos up; 0 otherwise (then all of it counts as independent)."""
+    first = list(R["settings"])[0]
+    names = R["settings"][first].get("photos") or []
+    d = [R["photos"][n]["delta"] for n in names if n in R["photos"] and R["photos"][n].get("delta") is not None]
+    d = [x for x in d if np.isfinite(x)]
+    return float(np.std(d, ddof=1) / np.sqrt(len(d))) if len(d) >= 3 else 0.0
+
+
+def _cov(obs, photo_only=False):
+    """Covariance of the contributions: within a run the first setting's photo error is common and (unless
+    photo_only) the conversion is one scale (fully correlated, with the rotation's sign); runs independent."""
+    n = len(obs)
+    C = np.zeros((n, n))
+    for i, a in enumerate(obs):
+        for j, b in enumerate(obs):
+            if a["run"] != b["run"]:
+                continue
+            if i == j:
+                C[i, i] = a["photo_err"] ** 2 + (0.0 if photo_only else a["conversion_err"] ** 2)
+                continue
+            c = a.get("first_err", 0.0) * b.get("first_err", 0.0)
+            if not photo_only and min(abs(a["rotation"]), abs(b["rotation"])) >= LARGE_DEG:
+                c += a["conversion_err"] * b["conversion_err"] * np.sign(a["rotation"]) * np.sign(b["rotation"])
+            C[i, j] = c
+    return C
+
+
+def _fit(labels, obs, photo_only=False, floor=1e-4, scale_from=None):
+    """Generalised least squares with the covariance of _cov; the result's covariance scaled by chi2/dof (>= 1) of
+    the contributions selected by scale_from (default: all)."""
     idx = {L: i for i, L in enumerate(labels[1:])}
     A = np.zeros((len(obs), len(idx)))
     for k, o in enumerate(obs):
@@ -54,20 +91,23 @@ def _fit(labels, obs, key_err, floor=1e-4, scale_from=None):
         if o["first"] in idx:
             A[k, idx[o["first"]]] -= 1
     y = np.array([o["rotation"] for o in obs])
-    w = 1 / np.maximum(np.array([key_err(o) for o in obs]), floor)
-    Aw = A * w[:, None]
-    phi, *_ = np.linalg.lstsq(Aw, y * w, rcond=None)
-    res = y * w - Aw @ phi
-    chi2, dof = float(res @ res), len(obs) - len(idx)
-    sel = np.array([scale_from(o) for o in obs]) if scale_from else np.ones(len(obs), bool)
-    c2 = float(res[sel] @ res[sel])
-    d = int(sel.sum()) - (len(idx) if scale_from is None else 0)
-    if scale_from is not None:  # degrees of freedom of a subset: its share of the full fit's
-        d = int(round(dof * sel.sum() / len(obs)))
+    C = _cov(obs, photo_only) + np.eye(len(obs)) * floor**2
+    Lc = np.linalg.cholesky(C)
+    Aw, yw = np.linalg.solve(Lc, A), np.linalg.solve(Lc, y)  # whitened
+    phi, *_ = np.linalg.lstsq(Aw, yw, rcond=None)
+    res_w = yw - Aw @ phi
+    chi2, dof = float(res_w @ res_w), len(obs) - len(idx)
+    r = y - A @ phi
+    sig = np.sqrt(np.diag(C))
+    if scale_from is None:
+        c2, d = chi2, dof
+    else:  # a subset (independent part only): its share of the degrees of freedom
+        sel = np.array([scale_from(o) for o in obs])
+        c2, d = float(np.sum((r[sel] / sig[sel]) ** 2)), int(round(dof * sel.sum() / len(obs)))
     cov = np.linalg.pinv(Aw.T @ Aw) * max(1.0, c2 / d if d > 0 else 1.0)
     val = {labels[0]: 0.0, **{L: float(phi[i]) for L, i in idx.items()}}
     err = {labels[0]: 0.0, **{L: float(np.sqrt(cov[i, i])) for L, i in idx.items()}}
-    return val, err, [float(r) for r in res], chi2, dof
+    return val, err, [float(x) for x in r / sig], chi2, dof
 
 
 def joint(runs: dict, order=None) -> dict:
@@ -90,10 +130,10 @@ def joint(runs: dict, order=None) -> dict:
     if len(labels) < 2:
         return dict(settings={}, contributions=obs, chi2=float("nan"), dof=0,
                     unconnected=[L for L in seen if L not in conn])
-    val, err, res, chi2, dof = _fit(labels, use, lambda o: np.hypot(o["photo_err"], o["conversion_err"]))
+    val, err, res, chi2, dof = _fit(labels, use)
     # photo-only: what the photos give if the conversion were exact. Its scatter test uses the small rotations only
     # (under 2 deg, where the conversion term is negligible), so a conversion disagreement does not inflate it.
-    _, perr, _, chi2p, dofp = _fit(labels, use, lambda o: o["photo_err"], scale_from=lambda o: abs(o["rotation"]) < 2)
+    _, perr, _, chi2p, dofp = _fit(labels, use, photo_only=True, scale_from=lambda o: abs(o["rotation"]) < 2)
     for o, r in zip(use, res):
         o["residual_sigma"] = r
     out = {L: dict(rotation=val[L], err=err[L], photo_err=perr[L],
