@@ -384,6 +384,8 @@ def analyse(
         return float(np.std(v, ddof=1)) if len(v) >= 3 else sr
 
     def own_sd(L, ns, n1):
+        if ns == 0 or n1 == 0:  # a setting without a measurable rotation
+            return float("nan")
         return float(np.sqrt(sd_of(L) ** 2 / ns + sd_of(labels[0]) ** 2 / n1))
     for L in labels:
         ns = len(groups[L])
