@@ -29,7 +29,7 @@ from .io import load
 HW, STEP = 112, 160  # patch half width and grid step, full-frame px
 MIN_PATCHES = 20  # fewer good patches: the photo is not registered
 MAX_MOVED_RMS = 2.0  # px; a moved photo whose patches fit the wall homography worse than this is not registered
-COARSE_PX = 60.0  # px: a coarse match moving a frame corner further is a moved camera (patches alone follow ~20 px, 12-10)
+COARSE_PX = 60.0  # px: a coarse match moving a frame corner further is a moved camera (patches follow ~20 px)
 LASER_MAX = 8.0  # a patch with more laser signal than this is not used
 
 
