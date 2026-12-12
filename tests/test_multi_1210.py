@@ -169,3 +169,14 @@ def test_all_photos(inputs, legacy):
             assert n["budget"]["Flagged photos (in vs out)"] == pytest.approx(move, abs=2e-4)
     with pytest.raises(ValueError):
         run(inputs, LEGACY.__class__(**{**LEGACY.__dict__, "photo_use": "some"}))
+
+
+def test_per_setting_scatter(inputs, legacy):
+    """scatter='per_setting': rotations unchanged; the photo term uses each setting's own photos (3+), else the
+    scatter pooled over the 3+ settings."""
+    new = run(inputs, LEGACY.__class__(**{**LEGACY.__dict__, "scatter": "per_setting"}))
+    for L, s in legacy.settings.items():
+        assert new.settings[L]["rotation"] == pytest.approx(s["rotation"], abs=1e-9)
+        if L != "Set 1":
+            t = new.settings[L]["budget"]["Photo-to-photo scatter"]
+            assert np.isfinite(t) and 0 < t < 0.02

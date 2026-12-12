@@ -37,6 +37,11 @@ class Options:
     # only for settings with no unflagged one. "all": every photo with a measurable rotation, flags kept as labels
     # (no frame selection; bad photos show up as scatter and in the "flagged photos" budget term).
     photo_use: str = "unflagged"
+    # multiple images: photo-to-photo error of a rotation. "pooled" (v0.1.3): one scatter pooled over all settings.
+    # "per_setting": each setting's own scatter (3+ photos), sqrt(s_L^2/n_L + s_ref^2/n_ref); settings with fewer
+    # photos use the scatter pooled over the 3+ ones, so one setting with internal motion (e.g. two photos at two
+    # positions) does not inflate every other setting's error.
+    scatter: str = "pooled"
 
 
 @dataclass

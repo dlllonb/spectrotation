@@ -136,7 +136,8 @@ def cmd_measure(a):
     paths, names = [paths[i] for i in order], [names[i] for i in order]
     from .single import Options
 
-    opts = Options(photo_use="all" if a.all_photos else "unflagged")
+    opts = Options(photo_use="all" if a.all_photos else "unflagged",
+                   scatter="per_setting" if a.per_setting_scatter else "pooled")
     res = multi_measure(paths, settings, tg, cal, options=opts)
     encoder = {r[0].strip(): float(r[1]) for r in _csv(a.encoder)} if a.encoder else None
     report = None
@@ -147,6 +148,7 @@ def cmd_measure(a):
     summary = dict(
         mode="multiple images",
         photo_use=opts.photo_use,
+        scatter=opts.scatter,
         reference=res.reference,
         factor=res.factor,
         factor_sys=res.factor_sys,
@@ -250,6 +252,8 @@ def main(argv=None):
     m.add_argument("--all-m1", action="store_true", help="also the single-image plot of every photo")
     m.add_argument("--all-photos", action="store_true",
                    help="use every photo in the means (no frame selection); flags kept as labels")
+    m.add_argument("--per-setting-scatter", action="store_true",
+                   help="photo-to-photo error of each rotation from its settings' own photos (3+), not pooled")
     m.add_argument("-o", "--output", default="spectrotation_out")
     a = ap.parse_args(argv)
     if a.cmd == "calibrate":

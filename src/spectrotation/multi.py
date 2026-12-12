@@ -210,10 +210,10 @@ class MultiResult:
     notes: list = field(default_factory=list)
 
 
-def _pooled(values_by_group):
+def _pooled(values_by_group, min_n=2):
     r, k = [], 0
     for v in values_by_group:
-        if len(v) > 1:
+        if len(v) >= max(min_n, 2):
             r += list(np.array(v) - np.mean(v))
             k += 1
     return float(np.sqrt(np.sum(np.square(r)) / (len(r) - k))) if k else float("nan")
@@ -295,7 +295,12 @@ def analyse(
         notes.append("model conversion curve not monotonic: linear factor used")
     delta = {n: conv(R[n]["rot"]) for n in names}
     groups = {L: [n for n in good if settings[n] == L] for L in labels}
-    sig1 = _pooled([[singles[n].theta_deg for n in g] for g in groups.values()])
+    if options.scatter not in ("pooled", "per_setting"):
+        raise ValueError(f"scatter must be 'pooled' or 'per_setting', not {options.scatter!r}")
+    min_n = 3 if options.scatter == "per_setting" else 2
+    sig1 = _pooled([[singles[n].theta_deg for n in g] for g in groups.values()], min_n)
+    if not np.isfinite(sig1) and min_n > 2:
+        sig1 = _pooled([[singles[n].theta_deg for n in g] for g in groups.values()])
     if not np.isfinite(sig1):
         sig1 = float(np.median([singles[n].stat_err_deg for n in good]))
         notes.append("no setting has 2+ good photos: single-image error from the fits")
@@ -331,7 +336,9 @@ def analyse(
         notes.append(f"settings with no unflagged photo (all photos used): {empty}")
         for L in empty:
             groups[L] = [n for n in names if settings[n] == L and np.isfinite(R[n]["rot"])]
-    sig_rot = _pooled([[R[n]["rot"] for n in g] for g in groups.values()])
+    sig_rot = _pooled([[R[n]["rot"] for n in g] for g in groups.values()], min_n)
+    if not np.isfinite(sig_rot) and min_n > 2:
+        sig_rot = _pooled([[R[n]["rot"] for n in g] for g in groups.values()])
     geo = geometry_budget(spots[ref], targets, cal, singles[ref], options=options)
     zero_err = float(np.hypot(sig1 / np.sqrt(len(good)), geo["Total"]))
 
@@ -371,6 +378,13 @@ def analyse(
     mixed = any(lit[n] for n in main) and not all(lit[n] for n in main)
     out_settings = {}
     n1 = len(groups[labels[0]])
+
+    def sd_of(L):
+        v = [R[n]["rot"] for n in groups[L]]
+        return float(np.std(v, ddof=1)) if len(v) >= 3 else sr
+
+    def own_sd(L, ns, n1):
+        return float(np.sqrt(sd_of(L) ** 2 / ns + sd_of(labels[0]) ** 2 / n1))
     for L in labels:
         ns = len(groups[L])
         theta = float(np.mean([photos[n]["combined"] for n in groups[L]]))
@@ -378,7 +392,9 @@ def analyse(
         if L != labels[0]:
             v = main_rot[L]
             b = {
-                "Photo-to-photo scatter": (sr * np.sqrt(1 / ns + 1 / n1))
+                "Photo-to-photo scatter": own_sd(L, ns, n1)
+                if options.scatter == "per_setting"
+                else (sr * np.sqrt(1 / ns + 1 / n1))
                 if (ns > 1 or n1 > 1 or np.isfinite(sig_rot))
                 else sr,
                 "Flagged photos (in vs out)": abs(allw[L] - v),
