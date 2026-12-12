@@ -39,6 +39,27 @@ def order_table(spots: sp.Spots, positions: str = "fit"):
     return {int(k): (x[i], y[i], spots.n_clip[i] > 0) for i, k in enumerate(m) if k != sp.NONE}
 
 
+def map_spots(spots: sp.Spots, H) -> sp.Spots:
+    """A spot table moved into another photo's pixels by the homography H (positions, cores and the 0th; widths
+    kept)."""
+    from dataclasses import replace as _replace
+
+    xy = apply_h(H, np.c_[spots.x, spots.y])
+    core = np.c_[spots.x_core, spots.y_core]
+    ok = np.all(np.isfinite(core), 1)
+    xc = np.full(len(spots), np.nan)
+    yc = np.full(len(spots), np.nan)
+    if ok.any():
+        q = apply_h(H, core[ok])
+        xc[ok], yc[ok] = q[:, 0], q[:, 1]
+    z = apply_h(H, [spots.x0, spots.y0])[0]
+    order = np.argsort(xy[:, 0])
+    pick = lambda a: np.asarray(a)[order]  # noqa: E731
+    return _replace(spots, x=xy[order, 0], y=xy[order, 1], amp=pick(spots.amp), sig_x=pick(spots.sig_x),
+                    sig_y=pick(spots.sig_y), n_clip=pick(spots.n_clip), rms=pick(spots.rms), x_core=xc[order],
+                    y_core=yc[order], x0=float(z[0]), y0=float(z[1]))
+
+
 def pairs(tab, ref_tab, H):
     """{m: (x_ref, dy)}: the photo's spot moved into the reference's pixels, minus the reference spot (none for an
     unregistered photo)."""
@@ -619,6 +640,10 @@ def measure(
     if options.reference == "best" and not reference:
         ref = pick_reference(names, settings, singles)
     regs = register(paths, paths[names.index(ref)], cal.f_px, cal.size, options.channel)
+    for n in names:  # a moved camera: the calibration's pose is the reference's, so fit its spots in those pixels
+        if n != ref and getattr(regs[n], "moved", False) and np.all(np.isfinite(regs[n].H)):
+            singles[n] = measure_spots(map_spots(spots[n], regs[n].H), tg[ref], cal, options=options, photo=n)
+            singles[n].flags.append("camera moved: single-image value from its spots in the reference photo's pixels")
     res = analyse(
         names,
         settings,

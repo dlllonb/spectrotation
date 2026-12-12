@@ -1,15 +1,15 @@
 """Several multiple-image runs (camera positions, cameras) combined into one rotation per setting.
 
 Each run gives its settings' rotations w.r.t. its own first setting (the network values when the run has them, else
-the direct ones), so a run i contributes  rotation_i(L) = Phi(L) - Phi(first_i)  for each of its other settings. The
-setting angles Phi (the first setting of the first run = 0) are a weighted least-squares fit to all of them; runs
-that share settings tie the camera positions together, no link is made by hand.
+the direct ones), so a run i contributes rotation_i(L) = Phi(L) - Phi(first_i) for each of its other settings. The
+setting angles Phi (the first setting of the first run = 0) are a weighted least-squares fit to all of them; runs that
+share settings tie the camera positions together, no link is made by hand.
 
 Errors: each contribution carries its photo error and its conversion error. Within one run they are correlated, and
-the fit uses the full covariance (generalised least squares): every value of a run shares the mean of the run's
-first setting (its photo error, from the first setting's own photos), and the conversion is one scale per run (its
-error fully correlated across the run's rotations of 2 deg or more, with the sign of each rotation). Between runs (cameras, camera
-positions: each its own photos and its own estimate of the screen geometry) they are independent. The fit's
+the fit uses the full covariance (generalised least squares): every value of a run shares the mean of the run's first
+setting (its photo error, from the first setting's own photos), and the conversion is one scale per run (its error
+fully correlated across the run's rotations of 2 deg or more, with the sign of each rotation). Between runs (cameras,
+camera positions: each its own photos and its own estimate of the screen geometry) they are independent. The fit's
 covariance is scaled by chi2/dof when the runs disagree by more than their errors (e.g. two cameras with different
 conversion scales), so a disagreement widens the result instead of being averaged away. The photo-only error is the
 same fit with photo errors alone (what the photos give if the conversion were exact), scaled by the closure of the

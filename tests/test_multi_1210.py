@@ -287,3 +287,18 @@ def test_combine_covariance_within_a_run():
     assert C[0, 2] == 0 and C[1, 2] == 0
     assert np.all(np.linalg.eigvalsh(C) > 0)
     assert _cov(obs, photo_only=True)[0, 1] == pytest.approx(0.004**2)
+
+
+def test_map_spots_moves_positions_and_keeps_order():
+    """A moved camera's spots in the reference photo's pixels: positions, cores and the 0th mapped; sorted by x."""
+    from spectrotation import spots as sp
+    from spectrotation.multi import map_spots
+
+    rows = [[100.0, 50.0, 1, 2, 2, 0, 0.1, np.nan, np.nan], [300.0, 60.0, 1, 2, 2, 3, 0.1, 301.0, 61.0]]
+    S = sp.Spots.from_rows(rows, 200.0, 55.0)
+    H = np.array([[-1.0, 0, 1000], [0, 1, 5], [0, 0, 1]])  # mirror in x, shift: the order of x flips
+    M = map_spots(S, H)
+    assert M.x.tolist() == [700.0, 900.0] and M.y.tolist() == [65.0, 55.0]
+    assert M.x_core[0] == 699.0 and np.isnan(M.x_core[1])
+    assert (M.x0, M.y0) == (800.0, 60.0)
+    assert map_spots(S, np.eye(3)).x.tolist() == S.x.tolist()
