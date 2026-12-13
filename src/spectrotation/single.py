@@ -169,6 +169,9 @@ def geometry_budget(
     "Screen depth" is skipped; and only a depth DIFFERENCE between the two targets turns the chord. Each pixel target's
     depth relative to the screen is uncertain by target_depth_mm (1 sigma, independent), so the difference is
     sqrt(2) target_depth_mm: one target moves half of that in front of the screen, the other half behind.
+    Likewise "Target position" (pixel targets with pix_err > 0): each position uncertain by pix_err (1 sigma,
+    independent) across the chord, i.e. sqrt(2) pix_err between them: each end moves pix_err / sqrt(2) the
+    opposite way, perpendicular to the chord in the image.
     """
     from .geometry import variants
 
@@ -194,5 +197,15 @@ def geometry_budget(
                 )
             )
         out["Target depth"] = max(shifts)
+        if getattr(targets, "pix_err", 0.0) > 0:
+            d = targets.pix[1] - targets.pix[0]
+            perp = np.array([-d[1], d[0]]) / np.linalg.norm(d)
+            shifts = []
+            for s in (-1.0, 1.0):
+                e = s * targets.pix_err / np.sqrt(2) * perp
+                t = Targets.from_pixels(targets.pix[0] + e, targets.pix[1] - e, depth_mm=targets.depth_mm)
+                shifts.append(abs(model.angle_vs_direction(result.fit.params, result.fit.anchor, t.direction(model))
+                                  - result.theta_deg))
+            out["Target position"] = max(shifts)
     out["Total"] = float(np.sqrt(sum(v**2 for v in out.values())))
     return out

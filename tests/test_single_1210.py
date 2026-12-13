@@ -105,6 +105,13 @@ def test_geometry_budget(data):
     assert set(b) >= {"Grid tilt (horizontal)", "Screen-plane orientation", "Focal length", "Target depth", "Total"}
     assert 0.015 < b["Total"] < 0.04  # 12-10 analysis: 0.028
     assert b["Total"] == pytest.approx(np.sqrt(sum(v**2 for k, v in b.items() if k != "Total")))
+    assert "Target position" not in b  # no pix_err given: unchanged
+    # pix_err: each end moves pix_err / sqrt(2) across the chord -> about sqrt(2) pix_err / chord length (rad)
+    tg5 = Targets.from_pixels(*TG["photos"]["7588"]["targets_px"], pix_err=5.0)
+    b5 = geometry_budget(spots["7588"], tg5, cal, r)
+    L = float(np.linalg.norm(np.diff(np.asarray(TG["photos"]["7588"]["targets_px"], float), axis=0)))
+    assert b5["Target position"] == pytest.approx(np.degrees(np.sqrt(2) * 5.0 / L), rel=0.25)
+    assert b5["Target depth"] == pytest.approx(b["Target depth"])
 
 
 def test_quality_flags(data, results):

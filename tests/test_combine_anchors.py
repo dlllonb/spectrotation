@@ -44,3 +44,17 @@ def test_disagreeing_anchors_raise_chi2():
     assert abs(J["chi2"] - (0.3 / np.sqrt(0.02)) ** 2) < 1e-3
     assert J["dof"] == 1
     assert abs(J["anchors"][0]["residual_sigma"] - 0.15 / 0.1) < 1e-3
+
+
+def test_common_component():
+    # two anchors on the same setting sharing a 0.09 component (of 0.1 each): the zero's error stays near 0.09
+    # instead of 0.1 / sqrt(2), and their difference is tested against the independent part only
+    runs = {"a": _run({"1": 0.0, "2": 0.5}, 0.001)}
+    e_ind = np.sqrt(0.1**2 - 0.09**2)
+    an = [dict(name="A", setting="1", value=0.30, err=0.1, common={"depth": 0.09}),
+          dict(name="B", setting="2", value=0.80, err=0.1, common={"depth": 0.09})]
+    J = joint(runs, order=["1", "2"], anchors=an)
+    assert abs(J["zero"]["err"] - np.sqrt(0.09**2 + e_ind**2 / 2)) < 2e-3
+    an[1]["value"] = 0.80 + 0.1
+    J = joint(runs, order=["1", "2"], anchors=an)
+    assert abs(J["chi2"] - 0.1**2 / (2 * e_ind**2)) < 0.05

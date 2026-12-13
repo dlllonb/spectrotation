@@ -5,7 +5,7 @@
                         [--encoder encoder.csv] [--all-m1] -o outdir/
 
 targets.json: {"<photo name>": [[xA, yA], [xB, yB]], ...} full-frame pixels; a key "*" applies to every photo; optional
-              "depth_mm" (one number or one per target).
+              "depth_mm" (one number or one per target) and "pix_err" (1-sigma error of each target position, px).
 settings.csv: photo,setting   (photo = file name without extension; settings in order of first appearance; default:
               every photo its own setting)
 encoder.csv:  setting,value   (deg; comparison only, never used in the analysis)
@@ -27,12 +27,13 @@ def _targets(path, names):
 
     d = json.load(open(path))
     depth = d.pop("depth_mm", 0.0)
+    pix_err = d.pop("pix_err", 0.0)
     out = {}
     for n in names:
         key = n if n in d else (n.replace("IMG_", "") if n.replace("IMG_", "") in d else "*")
         if key not in d:
             raise SystemExit(f"no targets for photo {n} in {path}")
-        out[n] = Targets.from_pixels(*d[key], depth_mm=depth)
+        out[n] = Targets.from_pixels(*d[key], depth_mm=depth, pix_err=pix_err)
     return out
 
 

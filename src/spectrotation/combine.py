@@ -21,8 +21,11 @@ their difference over their statistical errors is added to the full error (indep
 
 Optional (anchors): absolute readings of single settings against an external reference (e.g. the grid angle w.r.t. a
 string-bracket chord, one per camera position). They add one parameter, the zero (the absolute angle of the first
-setting); an anchor on setting L reads zero + Phi(L), with its own error, independent of everything else (its shared
-photo noise with the run's first-setting mean is small next to a chord error and is neglected). The fit then gives
+setting); an anchor on setting L reads zero + Phi(L), with its own error, independent of the contributions (its shared
+photo noise with the run's first-setting mean is small next to a chord error and is neglected). Error components
+that two anchors share (the same targets' unknown depth, the same lens's distortion, seen from nearly the same
+place) go in each anchor's "common" {component: err}: anchors with the same component are correlated by
+err_k * err_l (same sign); the rest of an anchor's error is independent. The fit then gives
 each setting's absolute angle with the full covariance of zero and Phi(L), so an anchor reached only through a weak
 link carries that link's error, and two anchors that disagree raise chi2 (and the scaled errors).
 """
@@ -138,8 +141,12 @@ def _fit(labels, obs, photo_only=False, floor=1e-4, scale_from=None, anchors=Non
     y = np.array([o["rotation"] for o in obs] + [a["value"] for a in anchors])
     C = np.zeros((len(y), len(y)))
     C[: len(obs), : len(obs)] = _cov(obs, photo_only)
-    for k, a in enumerate(anchors, start=len(obs)):
+    n0 = len(obs)
+    for k, a in enumerate(anchors, start=n0):
         C[k, k] = a["err"] ** 2
+        for m, b in enumerate(anchors[: k - n0], start=n0):
+            c = sum(e * (b.get("common") or {}).get(g, 0.0) for g, e in (a.get("common") or {}).items())
+            C[k, m] = C[m, k] = c
     C += np.eye(len(y)) * floor**2
     Lc = np.linalg.cholesky(C)
     Aw, yw = np.linalg.solve(Lc, A), np.linalg.solve(Lc, y)  # whitened
@@ -174,9 +181,9 @@ def joint(runs: dict, order=None, method_term: bool = False, anchors=None) -> di
     """runs: {name: results.json dict}. order: setting labels in display order (the first is the zero); default:
     first appearance. Returns settings {L: rotation, err, photo_err, n_runs}, the contributions with their
     residuals (in units of their full error), chi2, dof, and the settings not connected to the zero.
-    anchors: [{name, setting, value, err}] absolute readings (module docstring); then the rotations are from the fit
-    with the anchors, and the result also has absolute {L: angle, err}, zero {value, err} and the anchors with their
-    residuals (in units of their error)."""
+    anchors: [{name, setting, value, err, common (optional)}] absolute readings (module docstring); then the
+    rotations are from the fit with the anchors, and the result also has absolute {L: angle, err}, zero
+    {value, err} and the anchors with their residuals (in units of their error)."""
     obs = [c for name, R in runs.items() for c in contributions(name, R, method_term)]
     seen = order or list(dict.fromkeys(L for R in runs.values() for L in R["settings"]))
     # settings connected to the zero through the contributions

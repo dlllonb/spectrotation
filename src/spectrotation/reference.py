@@ -21,11 +21,13 @@ class Targets:
     pix: np.ndarray | None = None  # (2, 2) image positions, full-frame px
     points_mm: np.ndarray | None = None  # (2, 3) camera-frame positions, if known
     depth_mm: float | tuple = 0.0  # distance in front of the screen plane (pixel targets only), one or per target
+    pix_err: float = 0.0  # 1-sigma error of each pixel target's position (px; e.g. picked by eye), for the budget
 
     @classmethod
-    def from_pixels(cls, a, b, depth_mm=0.0) -> "Targets":
-        """Targets given as full-frame pixel positions; depth_mm: their distance in front of the screen plane."""
-        return cls(pix=np.array([a, b], float), depth_mm=depth_mm)
+    def from_pixels(cls, a, b, depth_mm=0.0, pix_err=0.0) -> "Targets":
+        """Targets given as full-frame pixel positions; depth_mm: their distance in front of the screen plane;
+        pix_err: the 1-sigma error of each position (px)."""
+        return cls(pix=np.array([a, b], float), depth_mm=depth_mm, pix_err=float(pix_err))
 
     @classmethod
     def from_points(cls, a, b) -> "Targets":
