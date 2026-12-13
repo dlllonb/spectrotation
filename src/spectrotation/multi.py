@@ -259,6 +259,15 @@ def _pooled(values_by_group, min_n=2):
     return float(np.sqrt(np.sum(np.square(r)) / (len(r) - k))) if k else float("nan")
 
 
+def _reg_info(r) -> dict | None:
+    """A photo's registration quality for results.json: patches kept, rms (px) of its model, moved."""
+    if r is None:
+        return None
+    rms = r.rms_rot if np.isfinite(r.rms_rot) else r.rms_h
+    return dict(patches=int(r.n_patches), rms_px=float(rms) if np.isfinite(rms) else None,
+                moved=bool(getattr(r, "moved", False)))
+
+
 def analyse(
     names,
     settings,
@@ -303,7 +312,9 @@ def analyse(
         if not mixed and "re-saved at lower resolution" in flags[n]:
             flags[n].remove("re-saved at lower resolution")
         if n in regs and not np.all(np.isfinite(regs[n].H_rot)):
-            flags[n].append("not registered: the camera moved and the wall did not match")
+            moved_n = getattr(regs[n], "moved", False)
+            flags[n].append("not registered: the camera moved and the wall did not match" if moved_n
+                            else f"not registered: only {regs[n].n_patches} wall patches matched")
         if n_ord[n] < 0.8 * med_o or flux[n] < 0.7 * med_f:
             flags[n].append("weak spectrum compared with the other photos")
     # saturated cores are measured by their clipped centroids (accepted): that flag alone does not drop a photo
@@ -371,6 +382,7 @@ def analyse(
             lit=bool(lit[n]),
             image_rot=R[n]["rot"],
             image_rot_err=R[n]["err"],
+            registration=_reg_info(regs.get(n)),
         )
     unflagged = [n for n in names if not blocking(photos[n]["flags"]) and np.isfinite(R[n]["rot"])]
     main = [n for n in names if np.isfinite(R[n]["rot"])] if use_all else unflagged

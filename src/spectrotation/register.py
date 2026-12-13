@@ -6,11 +6,11 @@ that are noisy in most photos are dropped; then a pure camera-rotation model H =
 scale for focus breathing) is fitted. If the camera only rotated, the screen and the scene map with the same H, so
 spot positions can be moved into the reference photo's pixels with it.
 
-A photo taken from another camera position (moved more than COARSE_PX somewhere in the frame) is first brought
+A photo taken from another camera position (the middle of the frame moved more than COARSE_PX) is first brought
 close to the reference by a wall homography from feature matches (SIFT + RANSAC at 1/4 scale), and the patches are
 then phase-correlated on that warped photo. The screen is the wall, a plane, so the full homography maps the
-spectrum exactly for any camera move; the camera-rotation model does not apply to a moved camera, so for those
-photos H_rot = H (Registration.moved).
+spectrum exactly for any camera move (up to texture off the wall plane, STATUS 31 of 12-11); the camera-rotation
+model does not apply to a moved camera, so for those photos H_rot = H (Registration.moved).
 """
 
 from __future__ import annotations
@@ -28,8 +28,10 @@ from .io import load
 
 HW, STEP = 112, 160  # patch half width and grid step, full-frame px
 MIN_PATCHES = 20  # fewer good patches: the photo is not registered
+MAX_ROT_RMS = 2.0  # px; patches fitting the camera-rotation model worse than this: the camera moved (homography used)
 MAX_MOVED_RMS = 2.0  # px; a moved photo whose patches fit the wall homography worse than this is not registered
-COARSE_PX = 60.0  # px: a coarse match moving a frame corner further is a moved camera (patches follow ~20 px)
+COARSE_PX = 30.0  # px: a coarse match moving the middle of the frame further (median) is a moved camera (patches
+# follow ~20 px; unmoved cameras: <= 14 px on the darkest 12-11 frames, moved: 170-760 px)
 LASER_MAX = 8.0  # a patch with more laser signal than this is not used
 
 
@@ -164,6 +166,16 @@ def coarse_h(ref_small, rgb, scale=0.25, min_inliers=25):
     return H / H[2, 2]
 
 
+def _moved_px(Hc, W, H) -> float:
+    """How far the coarse homography moves the middle 60 % of the frame (median over a grid, px). Not the corners:
+    on dark, soft frames the coarse fit is loose at the corners (100-200 px there for a camera that did not move,
+    cam2 B 12-11), while the middle, where the matched features are, moves a few px; a real move (cam1 across the
+    break) moves the middle ~750 px, a camera still settling (cam2 B IMG_7918) ~170 px."""
+    gx, gy = np.meshgrid(np.linspace(0.2 * W, 0.8 * W, 7), np.linspace(0.2 * H, 0.8 * H, 5))
+    mid = np.c_[gx.ravel(), gy.ravel()]
+    return float(np.median(np.linalg.norm(apply_h(Hc, mid) - mid, axis=1)))
+
+
 def register(paths, reference, f_px: float, size, channel: str = "green", min_good_frac: float = 2 / 3) -> dict:
     """Registration of every photo to the reference photo: {name: Registration}. Photos are read one at a time."""
     names = [p.stem for p in map(_P, paths)]
@@ -179,14 +191,13 @@ def register(paths, reference, f_px: float, size, channel: str = "green", min_go
     cand = np.array([c for c, t, l in zip(grid, tex, las) if t > np.percentile(tex, 25) and l < LASER_MAX], float)
     SRC = np.full((len(paths), len(cand), 2), np.nan)
     moved = np.zeros(len(paths), bool)
-    corners = np.array([[0, 0], [W, 0], [0, H], [W, H]], float)
     for i, p in enumerate(paths):
         if names[i] == ref_name:
             SRC[i] = cand
             continue
         rgb = full_frame_rgb(p, size)
         Hc = coarse_h(ref_small, rgb)
-        if Hc is not None and np.abs(apply_h(Hc, corners) - corners).max() > COARSE_PX:
+        if Hc is not None and _moved_px(Hc, W, H) > COARSE_PX:
             import cv2
 
             moved[i] = True
@@ -229,7 +240,12 @@ def register(paths, reference, f_px: float, size, channel: str = "green", min_go
         src, dst = SRC[i, ok], cand[ok]
         Hm, r, keep = robust_h(src, dst)
         rms_h = float(np.sqrt(np.mean(r[keep] ** 2)))
-        if moved[i] and (rms_h > MAX_MOVED_RMS or keep.sum() < MIN_PATCHES):
+        if keep.sum() < MIN_PATCHES:  # too few patches left after the outliers (12-11 cam2 B IMG_7917: 9 of 347,
+            bad = np.full((3, 3), np.nan)  # a camera still settling): not registered, whether it moved or not
+            out[n] = Registration(bad, bad, np.full(3, np.nan), float("nan"), int(keep.sum()), rms_h, float("nan"),
+                                  bool(moved[i]))
+            continue
+        if moved[i] and rms_h > MAX_MOVED_RMS:
             bad = np.full((3, 3), np.nan)  # the wall did not match across the move (refocus, exposure): not used
             out[n] = Registration(bad, bad, np.full(3, np.nan), float("nan"), int(keep.sum()), rms_h, rms_h, True)
             continue
@@ -237,6 +253,14 @@ def register(paths, reference, f_px: float, size, channel: str = "green", min_go
             out[n] = Registration(Hm, Hm, np.full(3, np.nan), float("nan"), int(keep.sum()), rms_h, rms_h, True)
             continue
         Hr, prm, rr = rotation_model(src, dst, keep, f_px, size, 1.0 / (psig[ok] ** 2 + 0.05**2))
+        rms_rot = float(np.sqrt(np.mean(rr[keep] ** 2)))
+        if rms_rot > MAX_ROT_RMS:  # the camera did not only rotate (moved a little, e.g. still settling, and the coarse
+            if rms_h > MAX_MOVED_RMS:  # match missed it: 12-11 cam2 B IMG_7917, 78 px): a moved camera, as above
+                bad = np.full((3, 3), np.nan)
+                out[n] = Registration(bad, bad, np.full(3, np.nan), float("nan"), int(keep.sum()), rms_h, rms_rot, True)
+            else:
+                out[n] = Registration(Hm, Hm, np.full(3, np.nan), float("nan"), int(keep.sum()), rms_h, rms_h, True)
+            continue
         out[n] = Registration(
             Hm,
             Hr,
