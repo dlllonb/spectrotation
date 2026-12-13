@@ -18,6 +18,13 @@ rotations under 2 deg only.
 Optional (method_term): a run's single-image rotation (difference of the setting means of the photos' single-image
 angles) and its multiple-image rotation estimate the same thing with different geometry sensitivity; the excess of
 their difference over their statistical errors is added to the full error (independent per rotation).
+
+Optional (anchors): absolute readings of single settings against an external reference (e.g. the grid angle w.r.t. a
+string-bracket chord, one per camera position). They add one parameter, the zero (the absolute angle of the first
+setting); an anchor on setting L reads zero + Phi(L), with its own error, independent of everything else (its shared
+photo noise with the run's first-setting mean is small next to a chord error and is neglected). The fit then gives
+each setting's absolute angle with the full covariance of zero and Phi(L), so an anchor reached only through a weak
+link carries that link's error, and two anchors that disagree raise chi2 (and the scaled errors).
 """
 
 from __future__ import annotations
@@ -111,40 +118,65 @@ def _cov(obs, photo_only=False):
     return C
 
 
-def _fit(labels, obs, photo_only=False, floor=1e-4, scale_from=None):
+def _fit(labels, obs, photo_only=False, floor=1e-4, scale_from=None, anchors=None):
     """Generalised least squares with the covariance of _cov; the result's covariance scaled by chi2/dof (>= 1) of
-    the contributions selected by scale_from (default: all)."""
+    the contributions selected by scale_from (default: all). anchors: [{setting, value, err}], with an extra
+    parameter (the zero); then also returns the zero and the absolute angles with their errors."""
+    anchors = [a for a in (anchors or []) if a["setting"] in labels]
     idx = {L: i for i, L in enumerate(labels[1:])}
-    A = np.zeros((len(obs), len(idx)))
+    nz = len(idx)  # column of the zero, if anchored
+    A = np.zeros((len(obs) + len(anchors), nz + (1 if anchors else 0)))
     for k, o in enumerate(obs):
         if o["setting"] in idx:
             A[k, idx[o["setting"]]] += 1
         if o["first"] in idx:
             A[k, idx[o["first"]]] -= 1
-    y = np.array([o["rotation"] for o in obs])
-    C = _cov(obs, photo_only) + np.eye(len(obs)) * floor**2
+    for k, a in enumerate(anchors, start=len(obs)):
+        A[k, nz] = 1
+        if a["setting"] in idx:
+            A[k, idx[a["setting"]]] += 1
+    y = np.array([o["rotation"] for o in obs] + [a["value"] for a in anchors])
+    C = np.zeros((len(y), len(y)))
+    C[: len(obs), : len(obs)] = _cov(obs, photo_only)
+    for k, a in enumerate(anchors, start=len(obs)):
+        C[k, k] = a["err"] ** 2
+    C += np.eye(len(y)) * floor**2
     Lc = np.linalg.cholesky(C)
     Aw, yw = np.linalg.solve(Lc, A), np.linalg.solve(Lc, y)  # whitened
     phi, *_ = np.linalg.lstsq(Aw, yw, rcond=None)
     res_w = yw - Aw @ phi
-    chi2, dof = float(res_w @ res_w), len(obs) - len(idx)
+    chi2, dof = float(res_w @ res_w), len(y) - A.shape[1]
     r = y - A @ phi
     sig = np.sqrt(np.diag(C))
     if scale_from is None:
         c2, d = chi2, dof
     else:  # a subset (independent part only): its share of the degrees of freedom
-        sel = np.array([scale_from(o) for o in obs])
-        c2, d = float(np.sum((r[sel] / sig[sel]) ** 2)), int(round(dof * sel.sum() / len(obs)))
+        sel = np.array([scale_from(o) for o in obs] + [False] * len(anchors))
+        c2, d = float(np.sum((r[sel] / sig[sel]) ** 2)), int(round(dof * sel.sum() / len(y)))
     cov = np.linalg.pinv(Aw.T @ Aw) * max(1.0, c2 / d if d > 0 else 1.0)
     val = {labels[0]: 0.0, **{L: float(phi[i]) for L, i in idx.items()}}
     err = {labels[0]: 0.0, **{L: float(np.sqrt(cov[i, i])) for L, i in idx.items()}}
-    return val, err, [float(x) for x in r / sig], chi2, dof
+    out = (val, err, [float(x) for x in r / sig], chi2, dof)
+    if not anchors:
+        return out
+    absolute = {}
+    for L in labels:
+        g = np.zeros(A.shape[1])
+        g[nz] = 1
+        if L in idx:
+            g[idx[L]] = 1
+        absolute[L] = dict(angle=float(g @ phi), err=float(np.sqrt(g @ cov @ g)))
+    zero = dict(value=float(phi[nz]), err=float(np.sqrt(cov[nz, nz])))
+    return out + (absolute, zero)
 
 
-def joint(runs: dict, order=None, method_term: bool = False) -> dict:
+def joint(runs: dict, order=None, method_term: bool = False, anchors=None) -> dict:
     """runs: {name: results.json dict}. order: setting labels in display order (the first is the zero); default:
     first appearance. Returns settings {L: rotation, err, photo_err, n_runs}, the contributions with their
-    residuals (in units of their full error), chi2, dof, and the settings not connected to the zero."""
+    residuals (in units of their full error), chi2, dof, and the settings not connected to the zero.
+    anchors: [{name, setting, value, err}] absolute readings (module docstring); then the rotations are from the fit
+    with the anchors, and the result also has absolute {L: angle, err}, zero {value, err} and the anchors with their
+    residuals (in units of their error)."""
     obs = [c for name, R in runs.items() for c in contributions(name, R, method_term)]
     seen = order or list(dict.fromkeys(L for R in runs.values() for L in R["settings"]))
     # settings connected to the zero through the contributions
@@ -161,13 +193,18 @@ def joint(runs: dict, order=None, method_term: bool = False) -> dict:
     if len(labels) < 2:
         return dict(settings={}, contributions=obs, chi2=float("nan"), dof=0,
                     unconnected=[L for L in seen if L not in conn])
-    val, err, res, chi2, dof = _fit(labels, use)
+    anc = [dict(a) for a in (anchors or []) if a["setting"] in labels]
+    fit = _fit(labels, use, anchors=anc)
+    val, err, res, chi2, dof = fit[:5]
     # photo-only: what the photos give if the conversion were exact. Its scatter test uses the small rotations only
     # (under 2 deg, where the conversion term is negligible), so a conversion disagreement does not inflate it.
     _, perr, _, chi2p, dofp = _fit(labels, use, photo_only=True, scale_from=lambda o: abs(o["rotation"]) < 2)
-    for o, r in zip(use, res):
+    for o, r in zip(use + anc, res):
         o["residual_sigma"] = r
     out = {L: dict(rotation=val[L], err=err[L], photo_err=perr[L],
                    n_runs=len({o["run"] for o in use if L in (o["setting"], o["first"])})) for L in labels}
-    return dict(settings=out, contributions=use, chi2=chi2, dof=dof, chi2_photo=chi2p, dof_photo=dofp,
-                unconnected=[L for L in seen if L not in conn])
+    J = dict(settings=out, contributions=use, chi2=chi2, dof=dof, chi2_photo=chi2p, dof_photo=dofp,
+             unconnected=[L for L in seen if L not in conn])
+    if anc:
+        J.update(absolute=fit[5], zero=fit[6], anchors=anc)
+    return J
