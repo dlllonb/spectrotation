@@ -51,6 +51,27 @@ camera photographs the screen from a fixed position.
   pooled single-image scatter.
 - **Settings:** unflagged photos are averaged per setting; rotations are given w.r.t. the first setting.
 
+### Camera moves (`register.py`)
+- A photo whose camera moved (a SIFT feature homography at 1/4 scale moves a frame corner more than `COARSE_PX` =
+  60 px) is first warped onto the reference by that homography; the patches are then phase-correlated on the warped
+  photo and mapped back. The screen is a plane, so the full wall homography H maps its spectrum for any camera move;
+  the camera-rotation model does not apply, so H_rot = H (`Registration.moved`). A moved photo whose patches fit the
+  homography worse than 2 px rms is not registered.
+- The single-image fit of a moved photo uses its spots mapped into the reference photo's pixels (`map_spots`), so
+  the calibration's pose (the reference position's) applies. `Options.singles_in_reference` (CLI
+  `--singles-in-reference`) does the same for every registered photo (camera roll between photos).
+- Limitation (12-11): the wall homography is exact only for texture on the screen plane. Across one camera move the
+  diffraction-pattern centre, mapped this way, moved by a different number of orders in the two cameras, so a link
+  across a move is the weakest link of a run; the single vs multiple-image term (section 7) is what covers it.
+
+### All pairs (`multi.network`, `--network`)
+Every setting within `NET_MAX_REF_DEG` (2°) of the zero is in turn the comparison pattern (its best photo, mapped
+into the reference frame); every photo's image rotation from it gives pairs (setting mean minus the reference
+setting's mean). Setting image angles are a least-squares fit to all pairs, then converted once with the conversion
+curve. The image-rotation estimator (dy against the reference's x) is additive only between near-zero references:
+with references at 8-20° the pairs do not close (12-11: χ² 68000 / 16), hence the 2° limit. The closure of pairs
+under 2° tests the photo errors.
+
 ## 5. Error budget of a rotation
 | Term | How |
 |---|---|
@@ -80,3 +101,18 @@ E0 = encoder + θ is given per setting.
 - The single-image scatter between photos of one setting is 0.0015° (0.0033° with the 12-10 spot settings).
 - The flags pick out the four photos the blind analysis left out (three re-saved; 7584 weak, with too few outer
   orders to compare).
+
+## 7. Several runs (`combine.py`)
+Runs (camera positions, cameras) are combined into one rotation per setting: run i contributes
+rotation_i(L) = Φ(L) − Φ(first_i) for each of its settings (direct values). Φ (the first setting of the first run = 0)
+is a generalised least-squares fit; runs that share settings tie the camera positions together.
+- Within a run, the contributions share the photo error of the first setting's mean, and the conversion is one scale
+  per run (fully correlated, with the rotation's sign, between rotations of 2° or more only: below that, photo errors
+  would set a camera's scale). Runs are independent. The covariance is scaled by χ²/dof when the runs disagree.
+- Optional `method_term`: a run's single-image rotation (difference of the setting means of the photos'
+  single-image angles) and its multiple-image rotation measure the same thing with different geometry sensitivity;
+  the excess of their difference over their statistical errors is added to the full error.
+- The photo-only error is the same fit with photo errors alone, its scatter test over rotations under 2° only.
+- Check (12-11, analysis scripts): fitting each run's conversion scale as a nuisance parameter (prior 1 ± the run's
+  conversion budget) instead of a correlated error gives the same values within 0.06° (a fully correlated
+  multiplicative error in a GLS can extrapolate beyond its inputs; this is the check that it does not here).
