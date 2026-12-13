@@ -467,10 +467,20 @@ def _order_curve(m, x, x0, s0: float = 0.0266):
         t = np.tan(np.arcsin(np.clip(mm * p[3], -0.95, 0.95)))
         return p[0] + p[1] * t / (1 + p[2] * t)
 
+    def jac(p):
+        u = m * p[3]
+        inside = np.abs(u) < 0.95
+        uc = np.clip(u, -0.95, 0.95)
+        t = np.tan(np.arcsin(uc))
+        q = 1 + p[2] * t
+        dt_ds = np.where(inside, m / (1 - uc * uc) ** 1.5, 0.0)
+        J = np.c_[np.ones_like(t), t / q, -p[1] * t * t / q**2, p[1] / q**2 * dt_ds] / sc
+        return np.r_[J, [[0.1 / sc, 0.0, 0.0, 0.0]]]  # the 0th: t = 0
+
     b0 = np.polyfit(np.tan(np.arcsin(np.clip(m * s0, -0.95, 0.95))), x, 1)[0]
     res = lambda p: np.r_[(model(p, m) - x) / sc, 0.1 * (model(p, np.r_[0.0]) - x0) / sc]  # noqa: E731
     try:
-        sol = least_squares(res, [x0, b0, 0.0, s0], x_scale=[sc, abs(b0) + 1, 0.1, s0])
+        sol = least_squares(res, [x0, b0, 0.0, s0], jac=jac, x_scale=[sc, abs(b0) + 1, 0.1, s0])
     except ValueError:
         return None
     if not sol.success or abs(sol.x[2] * np.tan(np.arcsin(min(0.95, np.max(np.abs(m)) * sol.x[3])))) > 0.8:

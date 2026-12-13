@@ -62,3 +62,41 @@ def test_gauss_jac_matches_numeric():
                       rng.uniform(-1, 1)])
         num = approx_derivative(lambda q: gauss_model(q, xx, yy), p, method="3-point")
         assert np.allclose(gauss_jac(p, xx, yy), num, rtol=1e-5, atol=1e-6)
+
+
+def test_order_curve_fit_unchanged_by_analytic_jacobian():
+    """The order curve fitted with the analytic Jacobian matches a fit with finite differences."""
+    from scipy.optimize import least_squares
+
+    s, x0 = 0.0266, 3100.0
+    m = np.r_[-20:0, 1:22].astype(float)
+    t = np.tan(np.arcsin(m * s))
+    x = x0 + 4000 * t / (1 + 0.05 * t) + np.random.default_rng(1).normal(0, 0.5, len(m))
+    f = sp._order_curve(m, x, x0)
+    assert f is not None
+    sc = np.ptp(x)
+    model = lambda p, mm: p[0] + p[1] * np.tan(np.arcsin(mm * p[3])) / (1 + p[2] * np.tan(np.arcsin(mm * p[3])))  # noqa: E731
+    b0 = np.polyfit(np.tan(np.arcsin(m * s)), x, 1)[0]
+    res = lambda p: np.r_[(model(p, m) - x) / sc, 0.1 * (model(p, np.r_[0.0]) - x0) / sc]  # noqa: E731
+    ref = least_squares(res, [x0, b0, 0.0, s], x_scale=[sc, abs(b0) + 1, 0.1, s])
+    mm = np.linspace(-25, 25, 11)
+    assert np.max(np.abs(f(mm) - model(ref.x, mm))) < 1e-3
+
+
+def test_photo_laser_cached_and_read_only():
+    """Photo.laser / clipped are computed once and returned read-only (shared between callers)."""
+    from pathlib import Path
+
+    import pytest
+
+    from spectrotation.io import Photo
+
+    rgb = np.random.default_rng(0).uniform(0, 255, (20, 30, 3)).astype(np.float32)
+    ph = Photo(path=Path("x.jpg"), rgb=rgb, scale=(1.0, 1.0))
+    a = ph.laser("green")
+    assert np.array_equal(a, rgb[..., 1] - 0.5 * (rgb[..., 0] + rgb[..., 2]))
+    assert np.array_equal(ph.laser("red"), rgb[..., 0] - 0.5 * (rgb[..., 1] + rgb[..., 2]))
+    assert ph.laser("green") is not a and np.shares_memory(ph.laser("green"), a)
+    with pytest.raises(ValueError):
+        a[0, 0] = 1.0
+    assert np.array_equal(ph.clipped(), (rgb >= 250).any(axis=2))

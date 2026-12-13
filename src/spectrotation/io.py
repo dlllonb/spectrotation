@@ -25,6 +25,7 @@ class Photo:
     scale: tuple[float, float]  # full-frame px per native px (sx, sy); (1, 1) for a native-size photo
     time: str | None = None  # EXIF DateTimeOriginal
     meta: dict = field(default_factory=dict)
+    _cache: dict = field(default_factory=dict, repr=False, compare=False)  # laser / clipped images (rgb is not changed)
 
     @property
     def name(self) -> str:
@@ -38,12 +39,23 @@ class Photo:
 
     def laser(self, channel: str = "green") -> np.ndarray:
         """Laser signal image: the laser colour minus the mean of the other two (neutral light cancels)."""
-        r, g, b = self.rgb[..., 0], self.rgb[..., 1], self.rgb[..., 2]
-        return {"green": g - 0.5 * (r + b), "red": r - 0.5 * (g + b), "blue": b - 0.5 * (r + g)}[channel]
+        key = ("laser", channel)
+        if key not in self._cache:
+            i = {"red": 0, "green": 1, "blue": 2}[channel]
+            o = [j for j in range(3) if j != i]
+            self._cache[key] = self.rgb[..., i] - 0.5 * (self.rgb[..., o[0]] + self.rgb[..., o[1]])
+        out = self._cache[key].view()
+        out.flags.writeable = False  # shared between callers
+        return out
 
     def clipped(self, level: int = CLIP_LEVEL) -> np.ndarray:
         """Boolean mask of saturated pixels (any channel at or above `level`)."""
-        return (self.rgb >= level).any(axis=2)
+        key = ("clipped", level)
+        if key not in self._cache:
+            self._cache[key] = (self.rgb >= level).any(axis=2)
+        out = self._cache[key].view()
+        out.flags.writeable = False
+        return out
 
     def backlit(self, threshold: float = 7.5) -> bool:
         """True if the room lights / backlight were on (median brightness above `threshold`, 8-bit)."""
