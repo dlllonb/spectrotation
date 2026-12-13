@@ -46,3 +46,19 @@ def test_numbering_with_split_peaks():
         right = m[(m != sp.NONE) & (m > 0)]
         assert np.array_equal(right, np.arange(2, m_last + 1)), name
         assert m[-1] == m_last, name
+
+
+def test_gauss_jac_matches_numeric():
+    from scipy.optimize._numdiff import approx_derivative
+
+    from spectrotation.spots import gauss_jac, gauss_model
+
+    rng = np.random.default_rng(1)
+    yy, xx = np.mgrid[0:15, 0:21].astype(float)
+    xx, yy = xx.ravel(), yy.ravel()
+    for _ in range(5):
+        p = np.array([rng.uniform(50, 200), rng.uniform(8, 12), rng.uniform(5, 9), rng.uniform(1, 4),
+                      rng.uniform(0.8, 3), rng.uniform(-1.2, 1.2), rng.uniform(0, 10), rng.uniform(-1, 1),
+                      rng.uniform(-1, 1)])
+        num = approx_derivative(lambda q: gauss_model(q, xx, yy), p, method="3-point")
+        assert np.allclose(gauss_jac(p, xx, yy), num, rtol=1e-5, atol=1e-6)

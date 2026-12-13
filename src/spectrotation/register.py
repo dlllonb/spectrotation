@@ -20,10 +20,10 @@ from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage as ndi
 from scipy.optimize import least_squares
 from skimage.registration import phase_cross_correlation
 
+from . import filters as flt
 from .io import load
 
 HW, STEP = 112, 160  # patch half width and grid step, full-frame px
@@ -52,13 +52,13 @@ def full_frame_rgb(path, size) -> np.ndarray:
 
 def prep(rgb, channel="green"):
     """Grey, high-passed image for registration, with the laser spectrum masked out."""
-    g = np.log1p(ndi.gaussian_filter(rgb.mean(2), 1.2))
-    hp = g - ndi.gaussian_filter(g, 8)
+    g = np.log1p(flt.gaussian(rgb.mean(2), 1.2))
+    hp = g - flt.gaussian(g, 8)
     r, gg, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     las = {"green": gg - 0.5 * (r + b), "red": r - 0.5 * (gg + b), "blue": b - 0.5 * (r + gg)}[channel]
-    las = ndi.gaussian_filter(las, 3)
-    las = las - ndi.gaussian_filter(las, 50)  # spots and speckle, not the smooth glow lighting the whole wall
-    return hp, ndi.maximum_filter(las, 25)
+    las = flt.gaussian(las, 3)
+    las = las - flt.gaussian(las, 50)  # spots and speckle, not the smooth glow lighting the whole wall
+    return hp, flt.maximum(las, 25)
 
 
 def _patch(hp, x, y):

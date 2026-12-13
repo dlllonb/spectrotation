@@ -11,6 +11,7 @@ import numpy as np
 from scipy import ndimage as ndi
 from scipy.optimize import least_squares
 
+from . import filters as flt
 from .io import Photo
 
 NONE = 10**6  # "no order" label
@@ -46,11 +47,11 @@ def _glow_peak(sig, k, scale_y: float, band_px: float = 250.0, step: int = 4):
     photo, then refined at full resolution in a band of +-band_px (full frame) around it (as the v0.1 search)."""
     small = sig[: sig.shape[0] // step * step, : sig.shape[1] // step * step]
     small = small.reshape(small.shape[0] // step, step, small.shape[1] // step, step).mean(axis=(1, 3))
-    yz, xz = np.unravel_index(np.argmax(ndi.gaussian_filter(small, 25 * k / step)), small.shape)
+    yz, xz = np.unravel_index(np.argmax(flt.gaussian(small, 25 * k / step)), small.shape)
     yz = (yz + 0.5) * step
     y_lo = int(max(0, yz - band_px / scale_y))
     y_hi = int(min(sig.shape[0], yz + band_px / scale_y))
-    yz, xz = np.unravel_index(np.argmax(ndi.gaussian_filter(sig[y_lo:y_hi], 25 * k)), (y_hi - y_lo, sig.shape[1]))
+    yz, xz = np.unravel_index(np.argmax(flt.gaussian(sig[y_lo:y_hi], 25 * k)), (y_hi - y_lo, sig.shape[1]))
     return np.array([float(xz), float(yz + y_lo)])
 
 
@@ -68,16 +69,16 @@ def _find_row_band(photo: Photo, channel: str = "green", band_px: float = 250.0)
     step = 4  # coarse search for the 0th
     small = sig[: sig.shape[0] // step * step, : sig.shape[1] // step * step]
     small = small.reshape(small.shape[0] // step, step, small.shape[1] // step, step).mean(axis=(1, 3))
-    glow = ndi.gaussian_filter(small, 25 * k / step)
+    glow = flt.gaussian(small, 25 * k / step)
     yz, xz = np.unravel_index(np.argmax(glow), glow.shape)
     yz, xz = (yz + 0.5) * step, (xz + 0.5) * step
     y_lo = int(max(0, yz - band_px / sy))
     y_hi = int(min(sig.shape[0], yz + band_px / sy))
     b = sig[y_lo:y_hi]
-    glow = ndi.gaussian_filter(b, 25 * k)  # refine the 0th in the band
+    glow = flt.gaussian(b, 25 * k)  # refine the 0th in the band
     yz, xz = np.unravel_index(np.argmax(glow), glow.shape)
-    dog = ndi.gaussian_filter(b, 2 * k) - ndi.gaussian_filter(b, 15 * k)
-    pk = (dog == ndi.maximum_filter(dog, max(3, int(41 * k) | 1))) & (dog > 5)
+    dog = flt.gaussian(b, 2 * k) - flt.gaussian(b, 15 * k)
+    pk = (dog == flt.maximum(dog, max(3, int(41 * k) | 1))) & (dog > 5)
     y, x = np.nonzero(pk)
     X = photo.to_full(np.c_[x, y + y_lo])
     Z = photo.to_full([xz, yz + y_lo])
@@ -119,9 +120,9 @@ def _find_row_ransac(
         size = ndi.sum(cl, lab, np.arange(1, n + 1))
         small = np.r_[False, size < 3000 * k * k]
         sig = np.where(small[lab], sig.max(), sig)
-    dog = ndi.gaussian_filter(sig, 3 * k) - ndi.gaussian_filter(sig, 15 * k)
+    dog = flt.gaussian(sig, 3 * k) - flt.gaussian(sig, 15 * k)
     noise = 1.4826 * np.median(np.abs(dog - np.median(dog)))
-    pk = (dog == ndi.maximum_filter(dog, max(3, int(61 * k) | 1))) & (dog > max(5.0, 6.0 * noise))
+    pk = (dog == flt.maximum(dog, max(3, int(61 * k) | 1))) & (dog > max(5.0, 6.0 * noise))
     y, x = np.nonzero(pk)
     val = dog[y, x]
     X = photo.to_full(np.c_[x, y]) - Z
@@ -162,8 +163,8 @@ def _find_tilted_row(photo: Photo, sig, Z, k, reach_px: float = 2500.0):
     """Fallback of find_row for a row at any angle in the image: spot candidates (difference-of-Gaussian peaks) over
     the whole photo; the direction through the 0th with the most candidates near it; then the same quadratic growth as
     find_row, in coordinates rotated to that direction. None if fewer than MIN_SEEDS spots are found."""
-    dog = ndi.gaussian_filter(sig, 2 * k) - ndi.gaussian_filter(sig, 15 * k)
-    pk = (dog == ndi.maximum_filter(dog, max(3, int(41 * k) | 1))) & (dog > 5)
+    dog = flt.gaussian(sig, 2 * k) - flt.gaussian(sig, 15 * k)
+    pk = (dog == flt.maximum(dog, max(3, int(41 * k) | 1))) & (dog > 5)
     y, x = np.nonzero(pk)
     X = photo.to_full(np.c_[x, y]) - Z
     X = X[np.hypot(*X.T) < reach_px]
@@ -205,6 +206,28 @@ def gauss_model(p, xx, yy):
     return A * np.exp(-0.5 * ((u / sx) ** 2 + (v / sy) ** 2)) + b0 + bx * (xx - x0) + by * (yy - y0)
 
 
+def gauss_jac(p, xx, yy):
+    """Analytic Jacobian of gauss_model w.r.t. its 9 parameters (columns in the order of p)."""
+    A, x0, y0, sx, sy, th, b0, bx, by = p
+    c, s = np.cos(th), np.sin(th)
+    dx, dy = xx - x0, yy - y0
+    u = c * dx + s * dy
+    v = -s * dx + c * dy
+    E = np.exp(-0.5 * ((u / sx) ** 2 + (v / sy) ** 2))
+    g = A * E
+    J = np.empty((xx.size, 9))
+    J[:, 0] = E
+    J[:, 1] = g * (u * c / sx**2 - v * s / sy**2) - bx
+    J[:, 2] = g * (u * s / sx**2 + v * c / sy**2) - by
+    J[:, 3] = g * u**2 / sx**3
+    J[:, 4] = g * v**2 / sy**3
+    J[:, 5] = g * u * v * (1 / sy**2 - 1 / sx**2)
+    J[:, 6] = 1.0
+    J[:, 7] = dx
+    J[:, 8] = dy
+    return J
+
+
 def fit_spot(sig, clipped, xs, ys, hx, hy):
     """Gaussian + plane fit in a window around the native-pixel seed; clipped pixels are left out of the fit.
 
@@ -223,7 +246,9 @@ def fit_spot(sig, clipped, xs, ys, hx, hy):
     p0 = [A0, x0, y0, 2.5, 1.5, 0.0, b0, 0.0, 0.0]
     lo = [0, x0 - hx, y0 - hy, 0.5, 0.4, -np.pi / 2, -np.inf, -np.inf, -np.inf]
     hi = [np.inf, x0 + hx, y0 + hy, 3 * hx, 3 * hy, np.pi / 2, np.inf, np.inf, np.inf]
-    sol = least_squares(lambda p: gauss_model(p, xx[use], yy[use]) - d[use], p0, bounds=(lo, hi), x_scale="jac")
+    xu, yu, du = xx[use], yy[use], d[use]
+    sol = least_squares(lambda p: gauss_model(p, xu, yu) - du, p0, jac=lambda p: gauss_jac(p, xu, yu),
+                        bounds=(lo, hi), x_scale="jac")
     n_clip = int(cm.sum())
     core = None
     if n_clip:
