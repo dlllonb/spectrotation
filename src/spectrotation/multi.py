@@ -645,7 +645,7 @@ def measure(
         try:
             spots[n] = sp.detect(ph, options.channel)
             singles[n] = measure_spots(spots[n], tg[n], cal, options=options, photo=n)
-        except (ValueError, np.linalg.LinAlgError) as e:  # no row / orders not numbered: no measurement
+        except (ValueError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError) as e:  # no row / orders not numbered: no measurement
             failed[n] = f"{type(e).__name__}: {e}"
             spots.pop(n, None)
         else:

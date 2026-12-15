@@ -67,7 +67,7 @@ def _n_numbered(row) -> int:
     """How many seeds of a row candidate get a consistent order number (0 if numbering fails): picks the real row."""
     try:
         return int(np.sum(index_orders(row["seeds"][:, 0], row["x0"]) != NONE))
-    except (ValueError, np.linalg.LinAlgError):
+    except (ValueError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError):
         return 0
 
 
