@@ -29,9 +29,38 @@ def find_row(photo: Photo, channel: str = "green", band_px: float = 250.0) -> di
     Z = photo.to_full(_glow_peak(sig, k, photo.scale[1], band_px))
     band = _find_row_band(photo, channel, band_px)
     robust = _find_row_ransac(photo, sig, Z, k)
-    if robust is None:
-        return band
-    return robust if _n_numbered(robust) > _n_numbered(band) else band
+    best = band if robust is None or _n_numbered(robust) <= _n_numbered(band) else robust
+    # The brightest glow is not always the 0th (12-14 cam1: diffuse scattered laser light on the screen, brighter
+    # than the 0th's glow when smoothed). Other glow peaks are tried as the 0th with the RANSAC search; one wins
+    # only with clearly more consistently numbered spots (a real row: 34 vs ~10 on 12-14).
+    nb = _n_numbered(best)
+    for Zc in _other_glow_peaks(sig, k, photo, Z):
+        alt = _find_row_ransac(photo, sig, Zc, k)
+        if alt is not None:
+            na = _n_numbered(alt)
+            if na >= max(MIN_SEEDS, 1.5 * nb):
+                best, nb = alt, na
+    return best
+
+
+def _other_glow_peaks(sig, k, photo: Photo, Z, n: int = 3, min_sep_px: float = 600.0, step: int = 8):
+    """Up to n further peaks of the heavily smoothed laser signal (full frame), at least min_sep_px from Z and from
+    each other, each at least 20 % of the brightest one: other candidates for the 0th order."""
+    small = sig[: sig.shape[0] // step * step, : sig.shape[1] // step * step]
+    small = small.reshape(small.shape[0] // step, step, small.shape[1] // step, step).mean(axis=(1, 3))
+    g = flt.gaussian(small, 25 * k / step)
+    pk = (g == flt.maximum(g, max(3, int(151 * k / step) | 1))) & (g > 0.2 * g.max())
+    y, x = np.nonzero(pk)
+    order = np.argsort(g[y, x])[::-1]
+    out, taken = [], [np.asarray(Z, float)]
+    for i in order:
+        P = photo.to_full([(x[i] + 0.5) * step, (y[i] + 0.5) * step])
+        if all(np.hypot(*(P - q)) > min_sep_px for q in taken):
+            out.append(P)
+            taken.append(P)
+        if len(out) >= n:
+            break
+    return out
 
 
 def _n_numbered(row) -> int:
