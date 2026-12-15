@@ -639,12 +639,21 @@ def measure(
     names = [p.stem for p in paths]
     tg = targets if isinstance(targets, dict) else {n: targets for n in names}
     spots, singles, lit, resaved = {}, {}, {}, {}
+    failed = {}
     for p, n in zip(paths, names):
         ph = load(p, full_size=cal.size)
-        spots[n] = sp.detect(ph, options.channel)
-        singles[n] = measure_spots(spots[n], tg[n], cal, options=options, photo=n)
-        lit[n], resaved[n] = ph.backlit(), ph.resaved
+        try:
+            spots[n] = sp.detect(ph, options.channel)
+            singles[n] = measure_spots(spots[n], tg[n], cal, options=options, photo=n)
+        except (ValueError, np.linalg.LinAlgError) as e:  # no row / orders not numbered: no measurement
+            failed[n] = f"{type(e).__name__}: {e}"
+            spots.pop(n, None)
+        else:
+            lit[n], resaved[n] = ph.backlit(), ph.resaved
         del ph
+    if failed:  # reported, not silently dropped (results.json notes)
+        keep = [i for i, n in enumerate(names) if n not in failed]
+        paths, names = [paths[i] for i in keep], [names[i] for i in keep]
     if options.reference not in ("given", "best"):
         raise ValueError(f"reference must be 'given' or 'best', not {options.reference!r}")
     ref = reference or (_stem(cal.reference_photo) if cal.reference_photo else names[0])
@@ -672,6 +681,8 @@ def measure(
         resaved=resaved,
         options=options,
     )
+    for n, why in failed.items():
+        res.notes.append(f"photo {n} ({settings.get(n, '')}): no measurement ({why})")
     if options.network:
         res.network = network(names, settings, spots, regs, singles, cal, tg[ref], res, lit=lit, resaved=resaved,
                               options=options)
