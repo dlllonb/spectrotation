@@ -347,7 +347,7 @@ ZEROTH_BY_BRIGHTNESS = True  # detect(): the 0th estimate is moved onto the brig
 
 
 def recentre_on_brightest(photo: Photo, spots: Spots, kmax: int = 3, half_px: float = 12.0,
-                          margin: float = 1.3) -> Spots:
+                          margin: float = 1.3, min_px: int = 20) -> Spots:
     """Put the rough 0th (spots.x0, y0) on the brightest of the central orders.
 
     The glow peak (find_row) can sit next to the 0th rather than on it when the speckle glow around the 0th is
@@ -357,7 +357,9 @@ def recentre_on_brightest(photo: Photo, spots: Spots, kmax: int = 3, half_px: fl
     grid of wire fraction f puts (1 - f)^2 in the 0th and (sin(pi f) / pi)^2 in each first order: the 0th is the
     brightest for f below ~0.85). Clipped pixels are counted in a (2 half_px + 1)^2 window (full-frame px) around
     orders -kmax..kmax (curves through the numbered spots); if order k != 0 has more than `margin` times the 0th's
-    count, x0, y0 move onto it. Unchanged when the numbering fails, too few spots are numbered or nothing is clipped.
+    count, x0, y0 move onto it. Unchanged when the numbering fails, too few spots are numbered or the brightest order
+    has fewer than `min_px` clipped pixels (stray pixels must not move a dim or blocked 0th). Orders whose predicted
+    position is off the frame count 0. Changes `spots` in place and returns it.
     """
     try:
         m = index_orders(spots.x, spots.x0)
@@ -375,9 +377,12 @@ def recentre_on_brightest(photo: Photo, spots: Spots, kmax: int = 3, half_px: fl
     for k in range(-kmax, kmax + 1):
         xn, yn = photo.to_native([np.polyval(cx, k), np.polyval(cy, k)])
         xi, yi = int(round(xn)), int(round(yn))
+        if not (0 <= xi < clip.shape[1] and 0 <= yi < clip.shape[0]):
+            counts[k] = 0  # off the frame (a negative slice stop would wrap around)
+            continue
         counts[k] = int(clip[max(yi - hy, 0) : yi + hy + 1, max(xi - hx, 0) : xi + hx + 1].sum())
     best = max(counts, key=counts.get)
-    if best == 0 or counts[best] <= margin * max(counts[0], 1):
+    if best == 0 or counts[best] < min_px or counts[best] <= margin * max(counts[0], 1):
         return spots
     spots.x0, spots.y0 = float(np.polyval(cx, best)), float(np.polyval(cy, best))
     return spots

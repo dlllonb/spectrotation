@@ -134,3 +134,17 @@ def test_zeroth_moves_onto_the_brightest_order():
     assert np.array_equal(m, np.round((fixed.x - 1000.0) / 60.0).astype(int))
     right = sp.Spots.from_rows(rows, 1003.0, 300.0)
     assert sp.recentre_on_brightest(photo, right).x0 == 1003.0
+
+
+def test_zeroth_not_moved_by_stray_pixels_or_off_frame_orders():
+    """A dim (unclipped) 0th with a few stray clipped pixels at +1 stays put; a row whose central orders fall off the
+    frame (negative coordinates) does not wrap the count window around the frame."""
+    photo, rows = _photo_with_row(radius={0: 0, -1: 0, 1: 1, -2: 0, 2: 1, -3: 0, 3: 1})  # <= 5 clipped px each
+    spots = sp.Spots.from_rows(rows, 1003.0, 300.0)
+    assert sp.recentre_on_brightest(photo, spots).x0 == 1003.0
+    photo, rows = _photo_with_row(x0_true=1000.0, y=300.0)
+    off = rows.copy()
+    off[:, 1] = -400.0  # spot table placed above the frame: every window off the frame
+    spots = sp.Spots.from_rows(off, 1060.0, -400.0)
+    assert sp.recentre_on_brightest(photo, spots).x0 == 1060.0
+
