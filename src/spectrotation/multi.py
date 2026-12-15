@@ -348,7 +348,10 @@ def analyse(
     if options.conversion == "model" and conv.curve is None:
         notes.append("model conversion curve not monotonic: linear factor used")
     delta = {n: conv(R[n]["rot"]) for n in names}
-    groups = {L: [n for n in good if settings[n] == L] for L in labels}
+    # the single-image scatter from the photos that enter the zero (single and multiple-image value both finite): a
+    # photo with no multiple-image rotation (e.g. not registered) must not set the zero's error (12-14 cam2 Set 1a)
+    zset = [n for n in good if np.isfinite(singles[n].theta_deg - delta[n])] or list(good)
+    groups = {L: [n for n in zset if settings[n] == L] for L in labels}
     if options.scatter not in ("pooled", "per_setting"):
         raise ValueError(f"scatter must be 'pooled' or 'per_setting', not {options.scatter!r}")
     min_n = 3 if options.scatter == "per_setting" else 2
@@ -356,7 +359,7 @@ def analyse(
     if not np.isfinite(sig1) and min_n > 2:
         sig1 = _pooled([[singles[n].theta_deg for n in g] for g in groups.values()])
     if not np.isfinite(sig1):
-        sig1 = float(np.median([singles[n].stat_err_deg for n in good]))
+        sig1 = float(np.median([singles[n].stat_err_deg for n in zset]))
         notes.append("no setting has 2+ good photos: single-image error from the fits")
     # the zero from every photo with both values (a photo without a multiple-image rotation must not make it nan)
     Z = float(np.mean([singles[n].theta_deg - delta[n] for n in good if np.isfinite(singles[n].theta_deg - delta[n])]))
@@ -396,7 +399,7 @@ def analyse(
     if not np.isfinite(sig_rot) and min_n > 2:
         sig_rot = _pooled([[R[n]["rot"] for n in g] for g in groups.values()])
     geo = geometry_budget(spots[ref], targets, cal, singles[ref], options=options) if geometry else {"Total": 0.0}
-    zero_err = float(np.hypot(sig1 / np.sqrt(len(good)), geo["Total"]))
+    zero_err = float(np.hypot(sig1 / np.sqrt(len(zset)), geo["Total"]))
 
     # ---- settings and their budgets
     def means(val, use=None, weights=None):
