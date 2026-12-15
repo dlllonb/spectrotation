@@ -159,7 +159,7 @@ def geometry_budget(
     result: SingleResult,
     *,
     options: Options = Options(),
-    target_depth_mm: float = 30.0,
+    target_depth_mm: float | None = None,
 ) -> dict:
     """Geometry systematics on the angle vs the chord: refit the photo under each variation of the fixed geometry
     (geometry.variants) and take the largest shift of each set; plus the target depth. Returns {term: deg} and the
@@ -175,6 +175,8 @@ def geometry_budget(
     """
     from .geometry import variants
 
+    if target_depth_mm is None:
+        target_depth_mm = targets.depth_err_mm if getattr(targets, "depth_err_mm", None) is not None else 30.0
     out = {}
     for name, kws in variants(cal).items():
         if name == "Screen depth" and targets.points_mm is None:

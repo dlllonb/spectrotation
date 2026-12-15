@@ -22,6 +22,7 @@ class Targets:
     points_mm: np.ndarray | None = None  # (2, 3) camera-frame positions, if known
     depth_mm: float | tuple = 0.0  # distance in front of the screen plane (pixel targets only), one or per target
     pix_err: float = 0.0  # 1-sigma error of each pixel target's position (px; e.g. picked by eye), for the budget
+    depth_err_mm: float | None = None  # 1-sigma error of each target's depth (mm, independent); None: the budget default
 
     @classmethod
     def from_pixels(cls, a, b, depth_mm=0.0, pix_err=0.0) -> "Targets":
