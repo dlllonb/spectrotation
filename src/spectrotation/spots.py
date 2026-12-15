@@ -339,7 +339,48 @@ def detect(photo: Photo, channel: str = "green") -> Spots:
     rows = np.array(rows)
     rows = rows[np.argsort(rows[:, 0])]
     rows = rows[np.r_[True, np.diff(rows[:, 0]) > 15]]  # two seeds converging on one spot
-    return Spots.from_rows(rows, row["x0"], row["y0"])
+    spots = Spots.from_rows(rows, row["x0"], row["y0"])
+    return recentre_on_brightest(photo, spots) if ZEROTH_BY_BRIGHTNESS else spots
+
+
+ZEROTH_BY_BRIGHTNESS = True  # detect(): the 0th estimate is moved onto the brightest central order (below)
+
+
+def recentre_on_brightest(photo: Photo, spots: Spots, kmax: int = 3, half_px: float = 12.0,
+                          margin: float = 1.3) -> Spots:
+    """Put the rough 0th (spots.x0, y0) on the brightest of the central orders.
+
+    The glow peak (find_row) can sit next to the 0th rather than on it when the speckle glow around the 0th is
+    lopsided (12-14 cam2: one order off in some photos, the other way in others). The single-image model cannot
+    notice: a one-order shift of the numbering is absorbed by the beam yaw (~2.3 deg per order on 12-14) at almost the
+    same rms, while the photo's angle moves by 0.01-0.03 deg. Physical rule: the 0th is the brightest order (a wire
+    grid of wire fraction f puts (1 - f)^2 in the 0th and (sin(pi f) / pi)^2 in each first order: the 0th is the
+    brightest for f below ~0.85). Clipped pixels are counted in a (2 half_px + 1)^2 window (full-frame px) around
+    orders -kmax..kmax (curves through the numbered spots); if order k != 0 has more than `margin` times the 0th's
+    count, x0, y0 move onto it. Unchanged when the numbering fails, too few spots are numbered or nothing is clipped.
+    """
+    try:
+        m = index_orders(spots.x, spots.x0)
+    except (ValueError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError):
+        return spots
+    ok = m != NONE
+    if ok.sum() < MIN_SEEDS:
+        return spots
+    cx = np.polyfit(m[ok], spots.x[ok], min(5, ok.sum() // 4))
+    cy = np.polyfit(m[ok], spots.y[ok], 2)
+    clip = photo.clipped()
+    hx = max(1, int(round(half_px / photo.scale[0])))
+    hy = max(1, int(round(half_px / photo.scale[1])))
+    counts = {}
+    for k in range(-kmax, kmax + 1):
+        xn, yn = photo.to_native([np.polyval(cx, k), np.polyval(cy, k)])
+        xi, yi = int(round(xn)), int(round(yn))
+        counts[k] = int(clip[max(yi - hy, 0) : yi + hy + 1, max(xi - hx, 0) : xi + hx + 1].sum())
+    best = max(counts, key=counts.get)
+    if best == 0 or counts[best] <= margin * max(counts[0], 1):
+        return spots
+    spots.x0, spots.y0 = float(np.polyval(cx, best)), float(np.polyval(cy, best))
+    return spots
 
 
 # ================================================================== order numbers

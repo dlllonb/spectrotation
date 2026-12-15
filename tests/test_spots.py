@@ -100,3 +100,37 @@ def test_photo_laser_cached_and_read_only():
     with pytest.raises(ValueError):
         a[0, 0] = 1.0
     assert np.array_equal(ph.clipped(), (rgb >= 250).any(axis=2))
+
+
+def _photo_with_row(x0_true=1000.0, step=60.0, y=300.0, radius={0: 9, -1: 6, 1: 6}):
+    """Synthetic photo: a row of saturated discs (orders -10..10), the 0th the largest; and its spot table without the
+    central three orders (as the detector leaves them out), with the glow-peak 0th one order off."""
+    from pathlib import Path
+
+    from spectrotation.io import Photo
+
+    rgb = np.zeros((600, 2000, 3), np.float32)
+    yy, xx = np.mgrid[:600, :2000]
+    ks = np.arange(-10, 11)
+    for k in ks:
+        r = radius.get(int(k), 4)
+        rgb[(xx - (x0_true + k * step)) ** 2 + (yy - y) ** 2 <= r * r] = 255.0
+    keep = np.abs(ks) >= 2
+    xs = x0_true + ks[keep] * step
+    rows = np.c_[xs, np.full(len(xs), y), np.full(len(xs), 100.0), np.full((len(xs), 2), 2.0),
+                 np.full(len(xs), 10.0), np.zeros(len(xs)), np.full((len(xs), 2), np.nan)]
+    return Photo(path=Path("synthetic.png"), rgb=rgb, scale=(1.0, 1.0)), rows
+
+
+def test_zeroth_moves_onto_the_brightest_order():
+    """Glow peak one order to the right of the 0th (12-14 cam2): the 0th estimate moves onto the brightest disc and
+    the numbering is right; a glow peak already on the 0th is left alone."""
+    photo, rows = _photo_with_row()
+    wrong = sp.Spots.from_rows(rows, 1000.0 + 60.0, 300.0)
+    assert sp.index_orders(wrong.x, wrong.x0)[wrong.x > 1000.0].min() != 2  # numbered one order off
+    fixed = sp.recentre_on_brightest(photo, wrong)
+    assert abs(fixed.x0 - 1000.0) < 2.0
+    m = sp.index_orders(fixed.x, fixed.x0)
+    assert np.array_equal(m, np.round((fixed.x - 1000.0) / 60.0).astype(int))
+    right = sp.Spots.from_rows(rows, 1003.0, 300.0)
+    assert sp.recentre_on_brightest(photo, right).x0 == 1003.0
