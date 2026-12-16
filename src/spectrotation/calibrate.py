@@ -106,7 +106,8 @@ def _find_any(gray, spec: BoardSpec, legacy: bool):
         g = cv2.createCLAHE(clipLimit=clip, tileGridSize=(tiles, tiles)).apply(gray)
         for f in (1, 2):
             gg = g if f == 1 else cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
-            found = [(c / f, i) for c, i in find_boards(gg, spec, legacy)]
+            # pixel centres: x_native = (x_up + 0.5) / f - 0.5 (v0.1.5; v0.1.x divided by f: +0.25 px at f = 2)
+            found = [((c + 0.5) / f - 0.5, i) for c, i in find_boards(gg, spec, legacy)]
             n = sum(len(i) for _, i in found)
             if n > nb:
                 best, nb = found, n

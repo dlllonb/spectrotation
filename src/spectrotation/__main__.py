@@ -105,10 +105,13 @@ def cmd_measure(a):
     if len(paths) == 1:
         ph = load(paths[0], full_size=cal.size)
         spots = sp.detect(ph)
-        res = measure_spots(spots, tg[names[0]], cal, photo=names[0])
+        from .single import Options
+
+        o1 = Options(reject_sigma=a.reject_sigma, spot_term=a.spot_term)
+        res = measure_spots(spots, tg[names[0]], cal, photo=names[0], options=o1)
         if ph.resaved:
             res.flags.append("re-saved at lower resolution")
-        geo = geometry_budget(spots, tg[names[0]], cal, res)
+        geo = geometry_budget(spots, tg[names[0]], cal, res, options=o1)
         summary = dict(
             mode="single image",
             photo=names[0],
@@ -144,7 +147,8 @@ def cmd_measure(a):
     opts = Options(photo_use="all" if a.all_photos else "unflagged",
                    scatter="per_setting" if a.per_setting_scatter else "pooled",
                    reference="best" if a.best_reference else "given", network=a.network,
-                   singles_in_reference=a.singles_in_reference)
+                   singles_in_reference=a.singles_in_reference, reject_sigma=a.reject_sigma,
+                   spot_term=a.spot_term)
     res = multi_measure(paths, settings, tg, cal, options=opts)
     encoder = {r[0].strip(): float(r[1]) for r in _csv(a.encoder)} if a.encoder else None
     report = None
@@ -278,6 +282,10 @@ def main(argv=None):
                    help="also compare every setting with every other one and fit the setting angles to all pairs")
     m.add_argument("--singles-in-reference", action="store_true",
                    help="single-image fits of every registered photo in the reference photo's pixels")
+    m.add_argument("--reject-sigma", type=float, default=None,
+                   help="drop spots further than this many robust sigmas from the model and refit (e.g. 5)")
+    m.add_argument("--spot-term", action="store_true",
+                   help="add the photo's own psi fit error as a 'Spot pattern' term of the absolute budget")
     m.add_argument("-o", "--output", default="spectrotation_out")
     a = ap.parse_args(argv)
     if a.cmd == "calibrate":

@@ -56,6 +56,13 @@ class Options:
     # moved camera always are; this also does it for small camera rotations (12-11 cam2 7917: a roll moved its
     # single-image angle by ~0.4 deg). Off by default (v0.1.x single-image values unchanged).
     singles_in_reference: bool = False
+    # v0.1.5: drop spots further than reject_sigma x (1.4826 MAD) of the residuals from the model (at least 1 px),
+    # refit, repeat (a mis-numbered spot or tape/edge picked up as a spot). None: keep every numbered spot (v0.1.x).
+    reject_sigma: float | None = None
+    # v0.1.5: add the photo's own fit error of psi as a "Spot pattern" budget term of absolute angles: the spot
+    # residuals largely repeat from photo to photo (spot shapes, the screen), so this part does not average down
+    # over photos (an upper bound: the photo-to-photo part does). Off: v0.1.x budget.
+    spot_term: bool = False
 
 
 @dataclass
@@ -120,6 +127,16 @@ def measure_spots(
     if start is None:
         raise ValueError("no start parameters: calibrate on a reference photo first (Calibration.start)")
     fit = model.fit(orders, pix, sig, anchor, start)
+    if options.reject_sigma:
+        keep = np.ones(len(orders), bool)
+        for _ in range(5):
+            r = np.linalg.norm(model.predict(fit.params, orders, anchor) - pix, axis=1)
+            new = r < max(options.reject_sigma * 1.4826 * float(np.median(r[keep])), 1.0)
+            if new.sum() < 8 or (new == keep).all():
+                break
+            keep = new
+            fit = model.fit(orders[keep], pix[keep], sig[keep], anchor, start)
+        orders, pix, sig = orders[keep], pix[keep], sig[keep]
     theta = model.angle_vs_direction(fit.params, anchor, targets.direction(model))
     used = (m != sp.NONE) & np.isin(m, orders)
     flags = quality_flags(fit, orders, int((spots.n_clip[used] > 0).sum()))
@@ -169,6 +186,9 @@ def geometry_budget(
     "Screen depth" is skipped; and only a depth DIFFERENCE between the two targets turns the chord. Each pixel target's
     depth relative to the screen is uncertain by target_depth_mm (1 sigma, independent), so the difference is
     sqrt(2) target_depth_mm: one target moves half of that in front of the screen, the other half behind.
+    With a joint wall fit (cal.wall_err_deg) its measured uncertainty is the "Wall model" term (no focal-length,
+    lens or single-board plane variations); with options.spot_term the photo's own psi fit error is the "Spot
+    pattern" term (spot residuals repeat from photo to photo).
     Likewise "Target position" (pixel targets with pix_err > 0): each position uncertain by pix_err (1 sigma,
     independent) across the chord, i.e. sqrt(2) pix_err between them: each end moves pix_err / sqrt(2) the
     opposite way, perpendicular to the chord in the image.
@@ -209,5 +229,9 @@ def geometry_budget(
                 shifts.append(abs(model.angle_vs_direction(result.fit.params, result.fit.anchor, t.direction(model))
                                   - result.theta_deg))
             out["Target position"] = max(shifts)
+    if getattr(cal, "wall_err_deg", None) is not None:
+        out["Wall model"] = float(cal.wall_err_deg)
+    if options.spot_term:
+        out["Spot pattern"] = float(result.stat_err_deg)
     out["Total"] = float(np.sqrt(sum(v**2 for v in out.values())))
     return out

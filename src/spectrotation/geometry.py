@@ -56,6 +56,14 @@ class Calibration:
     alt_normals: dict = field(default_factory=dict)
     start: list | None = None
     reference_photo: str | None = None
+    # v0.1.5: the wall model measured by ONE joint fit of all boards (jointwall.py: f, k1 and the plane fitted
+    # together, each board free in the plane). wall_err_deg = its uncertainty on the angle (leave-one-board-out
+    # jackknife); when set, the focal-length, lens and single-board plane variations are not added (they are what
+    # the joint fit measures). None: the v0.1.x per-board wall model and its variations.
+    wall_err_deg: float | None = None
+    # v0.1.5: +- range of the horizontal grid tilt (fixed at 0 in the fit) for the systematics; None = the v0.1.x
+    # single +2 deg variation
+    grid_tilt_err_deg: float | None = None
 
     def to_json(self, path) -> None:
         """Write the calibration to a JSON file."""
@@ -223,16 +231,20 @@ class Fit:
 
 def variants(cal: Calibration) -> dict:
     """Geometry variations for the systematics: name -> Model keyword arguments. Pairs are listed together."""
+    joint = getattr(cal, "wall_err_deg", None) is not None
+    gt = getattr(cal, "grid_tilt_err_deg", None)
     v = {
         "Screen depth": [
             dict(screen_offset_mm=cal.screen_offset_mm - 60.0),
             dict(screen_offset_mm=cal.screen_offset_mm + 90.0),
         ],
-        "Focal length": [dict(f_px=cal.f_px * 0.98), dict(f_px=cal.f_px * 1.02)],
         "Beam pitch": [dict(fan_pitch_deg=-5.0), dict(fan_pitch_deg=5.0)],
-        "Lens distortion": [dict(k1=-0.02), dict(k1=0.02)],
-        "Grid tilt (horizontal)": [dict(grid_tilt_deg=(2.0, 0.0))],
+        "Grid tilt (horizontal)": [dict(grid_tilt_deg=(2.0, 0.0))] if gt is None
+        else [dict(grid_tilt_deg=(gt, 0.0)), dict(grid_tilt_deg=(-gt, 0.0))],
     }
-    if cal.alt_normals:
-        v["Screen-plane orientation"] = [dict(normal=n) for n in cal.alt_normals.values()]
+    if not joint:  # with a joint wall fit these are measured (Calibration.wall_err_deg)
+        v["Focal length"] = [dict(f_px=cal.f_px * 0.98), dict(f_px=cal.f_px * 1.02)]
+        v["Lens distortion"] = [dict(k1=cal.k1 - 0.02), dict(k1=cal.k1 + 0.02)]
+        if cal.alt_normals:
+            v["Screen-plane orientation"] = [dict(normal=n) for n in cal.alt_normals.values()]
     return v
