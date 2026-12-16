@@ -68,7 +68,7 @@ print(res.settings["Set 2"]["rotation"], res.settings["Set 2"]["rotation_err"])
   the multiple-image comparison and for the single-image fit (the calibration's pose is the reference's). If the
   wall does not match across the move (refocus, different exposure), the photo is flagged "not registered" and only
   its single-image value is reported. One run can hold photos from several camera positions.
-- **All pairs** (`--network`): every setting within 2� of the zero is used as the comparison pattern in turn and
+- **All pairs** (`--network`): every setting within 2° of the zero is used as the comparison pattern in turn and
   all setting angles are fitted to all pairs at once (closure chi2 in `results.json`, "network").
 - **Several runs** (`spectrotation.combine.joint`): runs (cameras, camera positions) are tied together through the
   settings they share; one generalised least-squares fit gives every setting w.r.t. the first, with the correlations
@@ -106,6 +106,24 @@ Files written by `measure`:
   length, beam pitch, lens). The screen-plane orientation is the largest term while it comes from the boards; measuring
   the screen with the FARO would remove most of it.
 
+### Wall model from all boards and cameras (v0.1.5 / v0.2, branch dev-1214-wall)
+The single-board wall model above (nominal focal length, k1 = 0, the mean of per-board normals) is the weak point on a
+wide wall. Better, and what the 12-14 analysis uses:
+- `spectrotation.boards.find_checker(gray, box, squares)`: checkerboard inner corners in a box around one board, no
+  markers needed (ChArUco markers do not decode below ~5 px per bit cell; the checker corners still do).
+- `spectrotation.bundle.fit(boards, f0, size)`: one fit of all boards in all cameras (per camera focal length, k1,
+  pose; one shared board layout on the wall). `bundle.leave_one_out` + `bundle.jackknife`: the wall-model error
+  (larger than the fit covariance when sheets are warped).
+- `spectrotation.jointwall`: the single-camera version; `jointwall.calibration` turns a fit into a `Calibration`
+  with `wall_err_deg`; targets files may carry a per-chord `wall_err_deg`. With it the budget replaces focal length,
+  lens and screen-plane orientation by one measured "Wall model" term, and the grid tilt becomes symmetric
+  (`grid_tilt_err_deg`).
+- `measure --reject-sigma 5` drops spots beyond 5 robust sigma of the fit residuals (refit, repeat);
+  `--spot-term` adds the photo's own psi fit error as a "Spot pattern" term (the residual pattern repeats from photo
+  to photo, so averaging photos does not remove it).
+- `python -m spectrotation.guide <folder>`: guided wall step (boxes around the boards, confirm, fit), stored in
+  `session.json`; `--run` reruns it without a display. Design of the full guided workflow: docs/GUIDED_WORKFLOW.md.
+
 ### Flags
 A flagged photo is reported but left out of the setting means (if a setting has no unflagged photo, all its photos are
 used and a note says so).
@@ -122,7 +140,9 @@ used and a note says so).
 ## Limitations
 - The screen orientation comes from the boards (they disagree by 1.5–3° on the 12-10 data) and the screen is assumed
   parallel to them; this dominates the absolute error (~0.03°). Rotations are not affected.
-- The grid's horizontal tilt cannot be measured from the spectrum; it enters as a ±2° systematic.
+- The grid's horizontal tilt cannot be measured from the spectrum (freed, each camera's model systematics pull it
+  to a different value); it enters as a systematic (±2° one-sided by default, ±`grid_tilt_err_deg` with a joint wall
+  model). The beam pitch is invisible to the spectrum too (±5°, quadratic).
 - Targets are given as pixels by hand; there is no automatic target detection or FARO input yet.
 - Across a camera move the conversion (image to grid) of the reference position is used; its error is a scale of
   ~1-2% on large rotations, and two cameras' scales can differ by that much (12-11). Small rotations are not affected.
