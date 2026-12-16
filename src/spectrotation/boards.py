@@ -70,7 +70,9 @@ def _detect(g, nx, ny, blur_f, ero_f, paper_frac):
         H2, _ = cv2.findHomography(obj, ref)
         pts = cv2.perspectiveTransform(obj[None], H2)[0]
     rms = float(np.sqrt(np.mean(np.sum((ref - pts) ** 2, 1))))
-    o2 = obj if sx == nx else np.c_[obj[:, 1], nx - obj[:, 0]]  # long side along the board's x
+    # long side along the board's x; portrait in the image (sx == ny): (i, j) -> (j, ny - i), a 90 deg turn that keeps
+    # the corners inside 1..nx-1 x 1..ny-1 (before 12-16: nx - i, two squares off for a 9 x 7 board)
+    o2 = obj if sx == nx else np.c_[obj[:, 1], ny - obj[:, 0]]
     return ref, o2, rms, sqi
 
 

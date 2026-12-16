@@ -13,9 +13,13 @@ from scipy.optimize import least_squares
 from .jointwall import _project, _rodrigues, _single_pose
 
 
-def fit(boards, f0, size, free_scale=False):
+def fit(boards, f0, size, free_scale=False, max_rms=3.0):
     """boards: {cam: {label: (px (N, 2), obj (N, 2) mm)}}, the same labels in every camera.
     f0: {cam: starting focal length (px)}; size: image (w, h), principal point at the centre.
+    max_rms: largest acceptable rms corner residual (px, over all cameras and boards); None: no check. Flat boards
+    fit to ~0.1-0.7 px; several px means mislabelled boards, a wrong corner order or a failed fit.
+    Raises RuntimeError if the optimizer reports failure (e.g. evaluation limit reached) and ValueError if the rms
+    exceeds max_rms.
     Returns dict(rms, per_board, poses, cams={cam: f, f_err, k1, k1_err, normal, point (camera frame, mm)})."""
     import cv2
 
@@ -65,6 +69,8 @@ def fit(boards, f0, size, free_scale=False):
         ax, pos = R0.T @ Rb[:, 0], R0.T @ (tb - t0)
         x0 += [np.arctan2(ax[1], ax[0]), pos[0] / 100, pos[1] / 100] + ([0.0] if free_scale else [])
     r = least_squares(resid, np.array(x0), method="lm", x_scale="jac", max_nfev=40000)
+    if not r.success:
+        raise RuntimeError(f"bundle fit did not converge: {r.message}")
     cams, poses = unpack(r.x)
     res = r.fun.reshape(-1, 2)
     dof = max(len(r.fun) - len(r.x), 1)
@@ -76,6 +82,10 @@ def fit(boards, f0, size, free_scale=False):
             per[f"{c} {b}"] = float(np.sqrt(np.mean(np.sum(res[k:k + n] ** 2, 1))))
             k += n
     out = dict(rms=float(np.sqrt(np.mean(np.sum(res**2, 1)))), per_board=per, poses=poses, cams={})
+    if max_rms is not None and out["rms"] > max_rms:
+        worst = max(per, key=per.get)
+        raise ValueError(f"bundle rms {out['rms']:.2f} px > max_rms {max_rms} px (worst board {worst}: "
+                         f"{per[worst]:.2f} px): mislabelled boards or wrong corner order?")
     for j, c in enumerate(cams_):
         f, k1, R, t = cams[c]
         nrm = R[:, 2] * (1 if R[:, 2] @ t > 0 else -1)
@@ -84,10 +94,14 @@ def fit(boards, f0, size, free_scale=False):
     return out
 
 
-def leave_one_out(boards, f0, size):
-    """{label: fit without that board}; needs >= 3 boards."""
+def leave_one_out(boards, f0, size, max_rms=3.0):
+    """{label: fit without that board}; needs >= 4 boards (each refit keeps >= 3, and the jackknife needs several
+    values to mean anything)."""
     labels = list(next(iter(boards.values())))
-    return {b: fit({c: {l: v for l, v in d.items() if l != b} for c, d in boards.items()}, f0, size) for b in labels}
+    if len(labels) < 4:
+        raise ValueError(f"leave_one_out needs >= 4 boards, got {len(labels)}")
+    return {b: fit({c: {l: v for l, v in d.items() if l != b} for c, d in boards.items()}, f0, size, max_rms=max_rms)
+            for b in labels}
 
 
 def jackknife(values):

@@ -32,7 +32,7 @@ results.json, figures). A collaborator can rerun from the folder alone.
    the field (gravity link weak).
 4. **Spots.** On the reference photo: click the 0th order (only if the automatic choice is wrong, shown with the
    brightness profile of orders -3..3) and optionally mask regions (tape, edges, reflections). The orders are numbered
-   automatically; the overlay shows numbers and the fit residuals; outliers beyond 5 robust sigma are marked.
+   automatically; the overlay shows numbers and the fit residuals; outliers beyond 5 x 1.4826 x the median residual length are marked.
 5. **References.** Click each target: nests/crosshairs by four limb clicks per ball (s84, repeated passes give the
    pixel error), plumb and string by a click at each end (the tracer follows the line and shows its residuals). Enter
    FARO target names and any measured depths off the wall.

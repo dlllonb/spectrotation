@@ -287,7 +287,8 @@ def main(argv=None):
     m.add_argument("--singles-in-reference", action="store_true",
                    help="single-image fits of every registered photo in the reference photo's pixels")
     m.add_argument("--reject-sigma", type=float, default=None,
-                   help="drop spots further than this many robust sigmas from the model and refit (e.g. 5)")
+                   help="drop spots whose 2-D residual exceeds this x 1.4826 x the median residual length (>= 1 px) "
+                        "and refit (e.g. 5: ~8.7 sigma per axis for Gaussian residuals)")
     m.add_argument("--spot-term", action="store_true",
                    help="add the photo's own psi fit error as a 'Spot pattern' term of the absolute budget")
     m.add_argument("-o", "--output", default="spectrotation_out")

@@ -56,7 +56,9 @@ class Options:
     # moved camera always are; this also does it for small camera rotations (12-11 cam2 7917: a roll moved its
     # single-image angle by ~0.4 deg). Off by default (v0.1.x single-image values unchanged).
     singles_in_reference: bool = False
-    # v0.1.5: drop spots further than reject_sigma x (1.4826 MAD) of the residuals from the model (at least 1 px),
+    # v0.1.5: drop spots whose residual LENGTH |model - spot| (2-D, px) exceeds reject_sigma x 1.4826 x the median
+    # residual length (at least 1 px). Not a per-axis MAD sigma: for Gaussian residuals of per-axis sigma s the median
+    # length is 1.18 s, so the scale is 1.75 s and reject_sigma = 5 cuts at ~8.7 s per axis.
     # refit, repeat (a mis-numbered spot or tape/edge picked up as a spot). None: keep every numbered spot (v0.1.x).
     reject_sigma: float | None = None
     # v0.1.5: add the photo's own fit error of psi as a "Spot pattern" budget term of absolute angles: the spot

@@ -118,7 +118,8 @@ wide wall. Better, and what the 12-14 analysis uses:
   with `wall_err_deg`; targets files may carry a per-chord `wall_err_deg`. With it the budget replaces focal length,
   lens and screen-plane orientation by one measured "Wall model" term, and the grid tilt becomes symmetric
   (`grid_tilt_err_deg`).
-- `measure --reject-sigma 5` drops spots beyond 5 robust sigma of the fit residuals (refit, repeat);
+- `measure --reject-sigma 5` drops spots whose 2-D residual exceeds 5 x 1.4826 x the median residual length (at
+  least 1 px; ~8.7 sigma per axis for Gaussian residuals), refit, repeat;
   `--spot-term` adds the photo's own psi fit error as a "Spot pattern" term (the residual pattern repeats from photo
   to photo, so averaging photos does not remove it).
 - `python -m spectrotation.guide <folder>`: guided wall step (boxes around the boards, confirm, fit), stored in
