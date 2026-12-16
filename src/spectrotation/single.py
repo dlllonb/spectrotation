@@ -229,8 +229,9 @@ def geometry_budget(
                 shifts.append(abs(model.angle_vs_direction(result.fit.params, result.fit.anchor, t.direction(model))
                                   - result.theta_deg))
             out["Target position"] = max(shifts)
-    if getattr(cal, "wall_err_deg", None) is not None:
-        out["Wall model"] = float(cal.wall_err_deg)
+    if getattr(cal, "wall_err_deg", None) is not None:  # per chord if the targets carry it, else the calibration's
+        w = getattr(targets, "wall_err_deg", None)
+        out["Wall model"] = float(w if w is not None else cal.wall_err_deg)
     if options.spot_term:
         out["Spot pattern"] = float(result.stat_err_deg)
     out["Total"] = float(np.sqrt(sum(v**2 for v in out.values())))
