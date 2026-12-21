@@ -20,6 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+raw = ["rawpy>=0.18"]          # camera raw files (CR3, NEF, ...)
 test = ["pytest>=7"]
 
 [project.scripts]
