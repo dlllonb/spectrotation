@@ -229,9 +229,14 @@ def _checks(data, base, S, geo, planes):
     else:
         out.append(("bad", "no rectangle marked: perspective not corrected (mark the printed square)"))
     out.append(("ok", f"beam tilt psi {geo['psi_deg']:.3f} deg (row curvature); row model rms {geo['along_rms_px']:.1f} px along"))
+    off = [int(n_.split()[0]) for d in data for n_ in d.row.notes if "spots off the row" in n_]
+    if off:
+        out.append(("ok" if max(off) <= 3 else "warn",
+                    f"{sum(off)} spots off the row in {len(off)} of {len(data)} photos (> 6 x robust rms), not used"))
     for d in data:
         for n_ in d.row.notes:
-            out.append(("warn", f"{d.name}: {n_}"))
+            if "spots off the row" not in n_:
+                out.append(("warn", f"{d.name}: {n_}"))
     return out
 
 
