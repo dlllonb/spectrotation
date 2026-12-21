@@ -177,6 +177,18 @@ def analyse(data, camera, gate_px=GATES[1]) -> dict:
     for gw in GATES:
         gv.append(_summary(_angles(data, strings.gate([d.trace for d in data], gw), camera, normal))["value"])
     terms["string_tracer"] = float(np.ptp(gv) / 2)
+    # include-everything variant of the row's outlier screen (spots > 6 x robust rms off the row): reported next to
+    # the result and checked, not added to the budget (on 12-17 the screened spots are orders merged with the glare
+    # and false detections past the row's end, which break the fit rather than measure an error)
+    variants = {}
+    if any((~d.row.good).any() for d in data):
+        from dataclasses import replace
+
+        allspots = [replace(d, row=replace(d.row, good=np.ones_like(d.row.good))) for d in data]
+        try:
+            variants["every spot kept (row screen off)"] = _summary(_angles(allspots, gated, camera, normal))["value"]
+        except RuntimeError:
+            variants["every spot kept (row screen off)"] = float("nan")
     tot = float(np.sqrt(np.nansum(np.array(list(terms.values())) ** 2)))
     chord = _summary(base, "vs_chord")
     fits = [r["fit"] for r in base]
@@ -192,6 +204,12 @@ def analyse(data, camera, gate_px=GATES[1]) -> dict:
         R0_px=float(np.mean([f.params[1] for f in fits])),
     )
     checks = _checks(data, base, S, geo, planes)
+    for name, v in variants.items():
+        dv = v - S["value"]
+        checks.append(("ok" if abs(dv) < tot else "warn",
+                       f"{name}: {v:+.4f} deg ({dv:+.4f})" + ("" if abs(dv) < tot else
+                       ": the screened spots matter; look at them (`spectrotation check` picture): orders merged "
+                       "with the zero-order glare and detections past the row's end are expected; anything else is not")))
     return dict(
         string_vs_wire_normal_deg=S["value"],
         error_deg=tot,
@@ -201,6 +219,7 @@ def analyse(data, camera, gate_px=GATES[1]) -> dict:
         vs_same_span_chord_deg=chord["value"],
         geometry=geo,
         checks=checks,
+        variants_deg=variants,
         sign="counterclockwise from the wire normal to the string, as seen from the camera (facing the screen)",
         _base=base,
         _normal=normal,
@@ -313,11 +332,13 @@ def _overlay(ph, rw, s_pts, marks, path):
         ax.imshow(img)
         xy = rw.xy[rw.good] / k
         ax.plot(xy[:, 0], xy[:, 1], "o", mfc="none", mec="#3a9a3a", ms=6)
+        xb = rw.xy[~rw.good] / k
+        ax.plot(xb[:, 0], xb[:, 1], "x", color="#c23b22", ms=7, mew=1.5)
         if s_pts is not None:
             ax.plot(s_pts[:, 0] / k, s_pts[:, 1] / k, "-", color="#c23b22", lw=1)
         for r in marks.rectangles:
             q = np.vstack([r, r[:1]]) / k
             ax.plot(q[:, 0], q[:, 1], "-", color="#1b3a6b", lw=1)
         ax.set_axis_off()
-        ax.set_title(f"{ph.name.replace('_', ' ')}: spots (green), string (red), square (navy)", fontsize=9)
+        ax.set_title(f"{ph.name.replace('_', ' ')}: spots (green; screened out: red x), string (red), square (navy)", fontsize=9)
     save(fig, path)
