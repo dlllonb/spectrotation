@@ -251,3 +251,73 @@ def measure_burst(paths, marks, camera, laser="green", log=print) -> tuple[dict,
     res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name)
     res["photos"] = [d.name for d in data]
     return res, data
+
+
+def quick_check(photo, marks, camera, laser="green", overlay=None) -> list:
+    """One photo, while setting up (no burst statistics): is the row found, are the spots saturated, how far is the
+    string from the row, is the zero order in view, how far is the camera off square. Returns (level, message)
+    pairs; with `overlay` a path, also saves a small picture of what was found."""
+    marks = marks if isinstance(marks, Marks) else Marks.load(marks)
+    camera = load_camera(camera) if not isinstance(camera, Camera) else camera
+    ph = load(photo)
+    rw = measure_row(ph, marks.zero_order, marks.row_point, laser)
+    out = []
+    n, sat = int(rw.good.sum()), float(np.mean(rw.sat[rw.good] > 0)) if rw.good.any() else 1.0
+    out.append(("ok" if n >= 15 else "bad", f"{n} spots on the row" + ("" if n >= 15 else ": is the laser on and the row point right?")))
+    out.append(("ok" if sat < 0.3 else "warn", f"{100 * sat:.0f} % of the spots saturated" + ("" if sat < 0.3 else ": lower the exposure")))
+    out.append(("ok" if rw.glare_nsat > 0 else "warn", "zero order (glare) in view" if rw.glare_nsat > 0
+                else "no saturated zero order near the mark: is it in the frame?"))
+    s_pts = None
+    if marks.string:
+        spot_r = np.where(rw.sat[rw.good] > 0, 0.45, 0.32) * rw.spacing
+        tr = strings.trace(ph, marks.string[0], marks.string[1], rw.xy[rw.good], spot_r=spot_r)
+        g = tr.ch.get("G", {})
+        nrm = np.array([-tr.d[1], tr.d[0]])
+        if len(g.get("t", [])) >= 10:
+            t, s = np.asarray(g["t"]), np.asarray(g["s"])
+            c1, c0 = np.polyfit(t, s, 1)
+            sp = (rw.xy[rw.good] - tr.c) @ np.c_[tr.d, nrm]
+            inside = (sp[:, 0] > t.min()) & (sp[:, 0] < t.max())
+            off = float(np.median(np.abs(sp[inside, 1] - (c0 + c1 * sp[inside, 0])))) if inside.any() else np.nan
+            lvl = "ok" if off >= 15 else ("warn" if off >= 8 else "bad")
+            out.append((lvl, f"string {off:.0f} px from the spots" + {"ok": "", "warn": ": move it to about 20 px",
+                                                                        "bad": ": on the spots; move it to about 20 px"}[lvl]))
+            s_pts = tr.c[None, :] + t[:, None] * tr.d + s[:, None] * nrm
+        else:
+            out.append(("bad", "string not found along the marked line: is it lit and in focus? (or re-mark it)"))
+    if marks.rectangles:
+        try:
+            pl = rectify.plane_from_rectangles(ph, camera, marks.rectangles, marks.rectangle_tolerance_deg, n_mc=50)
+            t_ = max(abs(v) for v in pl.tilt_deg)
+            out.append(("ok" if t_ < 5 else "warn", "camera %.1f / %.1f deg off square to the screen" % tuple(pl.tilt_deg)
+                        + ("" if t_ < 5 else ": square it up if you can (it is corrected, but less is better)")))
+        except Exception as e:  # noqa: BLE001
+            out.append(("bad", f"square not measured ({e}): is it in view, and are the marked corners right?"))
+    else:
+        out.append(("warn", "no square marked: the camera tilt cannot be corrected"))
+    if overlay:
+        _overlay(ph, rw, s_pts, marks, overlay)
+    return out
+
+
+def _overlay(ph, rw, s_pts, marks, path):
+    import matplotlib.pyplot as plt
+
+    from . import style
+    from .plots import save
+
+    k = max(1, int(max(ph.rgb.shape[:2]) // 1500))
+    img = np.clip(ph.rgb[::k, ::k] / 255.0, 0, 1)
+    with style.context():
+        fig, ax = plt.subplots(figsize=(6, 6 * img.shape[0] / img.shape[1]))
+        ax.imshow(img)
+        xy = rw.xy[rw.good] / k
+        ax.plot(xy[:, 0], xy[:, 1], "o", mfc="none", mec="#3a9a3a", ms=6)
+        if s_pts is not None:
+            ax.plot(s_pts[:, 0] / k, s_pts[:, 1] / k, "-", color="#c23b22", lw=1)
+        for r in marks.rectangles:
+            q = np.vstack([r, r[:1]]) / k
+            ax.plot(q[:, 0], q[:, 1], "-", color="#1b3a6b", lw=1)
+        ax.set_axis_off()
+        ax.set_title(f"{ph.name.replace('_', ' ')}: spots (green), string (red), square (navy)", fontsize=9)
+    save(fig, path)

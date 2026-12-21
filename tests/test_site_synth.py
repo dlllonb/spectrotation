@@ -84,3 +84,15 @@ def test_marks_roundtrip(tmp_path):
     m.save(tmp_path / "m.json")
     assert burst.Marks.load(tmp_path / "m.json").string == [[5, 6], [7, 8]]
     assert json.load(open(tmp_path / "m.json"))["zero_order"] == [1, 2]
+
+
+def test_quick_check_on_synthetic(tmp_path):
+    from spectrotation import synth
+
+    synth.make_burst(tmp_path, n_photos=1)
+    res = burst.quick_check(next(tmp_path.glob("SYN_*.png")), tmp_path / "marks.json", str(tmp_path / "camera.json"),
+                            overlay=tmp_path / "check.png")
+    lv = {m.split()[1] if m.startswith(("string", "camera")) else m: lvl for lvl, m in res}
+    assert not any(lvl == "bad" for lvl, _ in res), res
+    assert any(m.startswith("string") and lvl == "ok" for lvl, m in res)
+    assert (tmp_path / "check.png").exists() and lv

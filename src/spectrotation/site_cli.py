@@ -42,6 +42,17 @@ def cmd_mark(a):
     print(f"wrote {a.output}: zero order {m.zero_order}, {len(m.rectangles)} rectangle(s)")
 
 
+def cmd_check(a):
+    from .burst import quick_check
+
+    res = quick_check(a.photo, a.marks, a.camera, a.laser, overlay=a.output)
+    for lvl, msg in res:
+        print(f"  [{lvl:4s}] {msg}")
+    worst = "bad" if any(r[0] == "bad" for r in res) else ("warn" if any(r[0] == "warn" for r in res) else "ok")
+    print({"ok": "ready: take the burst", "warn": "usable; fix the warnings if you can",
+           "bad": "fix the 'bad' lines before taking the burst"}[worst] + f"  (picture: {a.output})")
+
+
 def cmd_string(a):
     from . import site_plots
     from .burst import measure_burst
@@ -154,6 +165,13 @@ def register(sub):
     s.add_argument("photo")
     s.add_argument("-o", "--output", default="marks.json")
     s.set_defaults(func=cmd_mark)
+    s = sub.add_parser("check", help="quick look at one photo while setting up (spots, saturation, string offset, tilt)")
+    s.add_argument("photo")
+    s.add_argument("--marks", required=True)
+    s.add_argument("--camera", default="eos-rp-50mm")
+    s.add_argument("--laser", default="green", choices=["green", "red", "blue"])
+    s.add_argument("-o", "--output", default="check.png", help="picture of what was found")
+    s.set_defaults(func=cmd_check)
     s = sub.add_parser("string", help="one burst: the string's angle to the wire normal, with checks")
     s.add_argument("photos", nargs="+")
     s.add_argument("--marks", required=True, help="marks.json (from `spectrotation mark`, or written by hand)")
