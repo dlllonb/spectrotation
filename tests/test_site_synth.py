@@ -1,0 +1,79 @@
+"""End to end on a synthetic site measurement with a known answer (synth.py): photos -> string vs wire normal ->
+with the FARO points -> wires vs gravity and vs the SMRs. Checks values AND signs."""
+
+import json
+
+import numpy as np
+import pytest
+
+from spectrotation import burst, faro, synth
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    out = tmp_path_factory.mktemp("synth")
+    truth = synth.make_burst(out, n_photos=3, seed=3)
+    paths = [out / p for p in truth["photos"]]
+    res, _ = burst.measure_burst(paths, out / "marks.json", out / "camera.json", log=lambda *a: None)
+    return out, truth, res
+
+
+def test_string_vs_wire_normal(site):
+    out, truth, res = site
+    assert res["string_vs_wire_normal_deg"] == pytest.approx(truth["delta_deg"], abs=0.002)
+    assert np.sign(res["string_vs_wire_normal_deg"]) == np.sign(truth["delta_deg"])
+    assert res["geometry"]["psi_deg"] == pytest.approx(truth["psi_deg"], abs=0.03)
+
+
+def test_wires_vs_gravity_and_smrs(site):
+    out, truth, res = site
+    pts = faro.read_points(out / "faro.csv")
+    smr = [pts[f"grid{i}"].xyz for i in range(1, 5)]
+    ends = [pts["string_low"].xyz, pts["string_high"].xyz]
+    screen = [pts[f"screen{i}"].xyz for i in range(1, 5)] + ends
+    w = faro.wires(ends, screen, smr, res["string_vs_wire_normal_deg"])
+    assert w["theta_gravity_deg"] == pytest.approx(truth["wire_deg"], abs=0.002)
+    assert w["theta_smr_deg"] == pytest.approx(truth["theta_smr_deg"], abs=0.002)
+    # the convention in words: positive = the wires' right-hand end higher, looking along the beam
+    assert (np.array(w["wire_direction"]) @ faro.UP > 0) == (truth["wire_deg"] > 0)
+
+
+def test_wrong_sign_of_delta_is_detectable(site):
+    """With delta of the other sign the answer is off by about 2 delta: the sign convention matters and is tested."""
+    out, truth, res = site
+    pts = faro.read_points(out / "faro.csv")
+    smr = [pts[f"grid{i}"].xyz for i in range(1, 5)]
+    ends = [pts["string_low"].xyz, pts["string_high"].xyz]
+    w = faro.wires(ends, ends + [pts[f"screen{i}"].xyz for i in range(1, 5)], smr, -res["string_vs_wire_normal_deg"])
+    assert abs(w["theta_gravity_deg"] - truth["wire_deg"]) > 1.5 * abs(truth["delta_deg"])
+
+
+def test_encoder_map_recovers_harmonics():
+    enc = np.arange(0, 360, 5.0)
+    true = 0.03 * np.sin(np.radians(enc) + 0.4) + 0.01 * np.cos(2 * np.radians(enc))
+    rng = np.random.default_rng(0)
+    m = faro.encoder_map(enc, enc + true + rng.normal(0, 0.002, len(enc)))
+    assert m["order"] == 2
+    assert m["heldout_rms_deg"] == pytest.approx(0.002, rel=0.3)
+
+
+def test_grid_rotations_from_smrs():
+    rng = np.random.default_rng(1)
+    base = np.array([[250, 0, 250], [-250, 0, 250], [-250, 0, -250], [250, 0, -250.0]])
+    axis = np.array([0, 1.0, 0])
+    sets, enc = {}, {}
+    from scipy.spatial.transform import Rotation
+
+    for i, a in enumerate(np.arange(0, 360, 30.0)):
+        R = Rotation.from_rotvec(np.radians(a) * axis).as_matrix()
+        sets[f"s{i}"] = base @ R.T + rng.normal(0, 0.005, base.shape)
+        enc[f"s{i}"] = a
+    r = faro.grid_rotations(sets, enc)
+    assert np.allclose(r["angle_deg"], list(enc.values()), atol=0.003)
+
+
+def test_marks_roundtrip(tmp_path):
+    m = burst.Marks(zero_order=[1, 2], row_point=[3, 4], string=[[5, 6], [7, 8]], rectangles=[])
+    m.save(tmp_path / "m.json")
+    assert burst.Marks.load(tmp_path / "m.json").string == [[5, 6], [7, 8]]
+    assert json.load(open(tmp_path / "m.json"))["zero_order"] == [1, 2]
