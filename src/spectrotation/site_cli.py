@@ -93,7 +93,7 @@ def cmd_wires(a):
     from .plots import save
 
     pts = faro.read_points(a.faro)
-    need = list(a.string) + list(a.smrs) + list(a.screen or [])
+    need = list(a.string) + list(a.smrs) + list(a.screen or []) + ([a.beam_spot] if a.beam_spot else [])
     missing = [n for n in need if n not in pts]
     if missing:
         raise SystemExit(f"not in {a.faro}: {missing}; names there: {sorted(pts)[:30]}")
@@ -119,6 +119,18 @@ def cmd_wires(a):
         print(f"{label}: {w[key]:+.4f} +- {tot:.4f} deg")
         save(site_plots.budget_figure(terms, tot, f"{label}: error terms"), out / f"budget_{key[6:-4]}.png")
     print(f"string tilt from vertical {tilt['tilt_deg']:.4f} deg; signs: + = counterclockwise looking along the beam")
+    if a.beam_spot:
+        spot = np.asarray(pts[a.beam_spot].xyz, float)
+        e0, e1 = np.asarray(ends[0], float), np.asarray(ends[1], float)
+        r1, r2, ln = np.linalg.norm(e0 - spot), np.linalg.norm(e1 - spot), np.linalg.norm(e1 - e0)
+        psi = ph.get("geometry", {}).get("psi_deg", float("nan"))
+        bias = float(np.degrees(np.arcsin(np.sin(np.radians(psi)) * (r2 - r1) / ln)))
+        per_m = abs(r2 - r1) / (ln / 1000)
+        summary["beam_spot_check"] = dict(r1_mm=r1, r2_mm=r2, length_mm=ln, mm_per_m=per_m, psi_deg=psi,
+                                          chord_bias_size_deg=abs(bias))
+        print(f"string ends {r1:.0f} and {r2:.0f} mm from the beam spot ({per_m:.1f} mm per m of string; aim "
+              f"below 5): a straight chord would be off the wire normal by {abs(bias):.4f} deg at psi {psi:.3f}. "
+              "Not applied: the straightened row needs no correction; this checks the hang.")
     _dump(summary, out / "wires.json")
     print(f"wrote {out}")
 
@@ -238,6 +250,7 @@ def register(sub):
     s.add_argument("--string", nargs=2, required=True, metavar=("LOW", "HIGH"), help="names of the string end points")
     s.add_argument("--smrs", nargs="+", required=True, help="names of the grid SMRs (the first two: the reference pair)")
     s.add_argument("--screen", nargs="*", help="names of other points on the screen (at least one)")
+    s.add_argument("--beam-spot", help="name of the FARO point at the beam spot on the grid (checks the hang)")
     s.add_argument("--point-err-mm", type=float, default=0.02, help="FARO point error per axis (mm)")
     s.add_argument("--estimates", help="JSON {term: deg} to replace the site-plan estimates")
     s.add_argument("-o", "--output", default="hang1")
