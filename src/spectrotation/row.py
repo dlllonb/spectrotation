@@ -98,7 +98,6 @@ def _spots(ts, ss, B, G):
 
 def _glare(G, c, d, near):
     """Centroid of the saturated glare near `near` (px); falls back to the brightest smoothed point on the row."""
-    n = np.array([-d[1], d[0]])
     t_near = float((np.asarray(near) - c) @ d)
     ts = np.arange(t_near - 400, t_near + 400, 2.0)
     ss = np.arange(-12, 13, 1.0)

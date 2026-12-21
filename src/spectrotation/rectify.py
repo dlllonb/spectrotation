@@ -138,7 +138,7 @@ def plane_from_rectangles(photo, camera, rectangles, tol_deg=0.02, n_mc=300, see
         mc = []
         for _ in range(n_mc):
             lp = []
-            for l, ae, oe, _, m, dirn in fits:
+            for l, ae, oe, _, m, _dirn in fits:
                 a = np.arctan2(l[1], l[0]) + rng.normal(0, np.hypot(ae, np.radians(tol_deg)))
                 nr = np.array([np.cos(a), np.sin(a)])
                 mm = m + rng.normal(0, oe) * nr
