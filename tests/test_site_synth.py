@@ -123,3 +123,18 @@ def test_row_only_burst(tmp_path):
     assert "string_vs_wire_normal_deg" not in res
     assert res["psi_deg"] == pytest.approx(truth["psi_deg"], abs=0.01)
     assert res["error_deg"] < 0.002
+
+
+def test_lens_from_straight_lines():
+    from spectrotation.camera import Camera
+    from spectrotation.lens import fit_lens
+
+    rng = np.random.default_rng(0)
+    size, true = (2400, 3600), Camera(f_px=4000, k1=0.04)
+    lines = []
+    for a, b in [((-0.25, -0.4), (-0.2, 0.4)), ((0.25, -0.4), (0.27, 0.4)), ((-0.25, 0.38), (0.25, 0.4))]:
+        x = np.array(a) + np.linspace(0, 1, 200)[:, None] * (np.array(b) - np.array(a))
+        lines.append(true.distort(x, size) + rng.normal(0, 0.15, (200, 2)))
+    r = fit_lens(lines, size, 4000)
+    assert abs(r["k1"] - 0.04) < 4 * r["k1_err_abs"] < 0.002
+    assert r["rms_after_px"] < 0.2 < r["rms_before_px"]

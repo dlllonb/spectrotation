@@ -213,6 +213,41 @@ def cmd_encoder(a):
     print(f"wrote {out}")
 
 
+def cmd_lens(a):
+    from .camera import load_camera
+    from .io import load
+    from .lens import fit_lens, line_points
+
+    base = load_camera(a.camera)
+    lines, size = [], None
+    for ph_path in a.photos:
+        ph = load(ph_path)
+        size = (ph.rgb.shape[1], ph.rgb.shape[0])
+        for x0, y0, x1, y1 in a.line:
+            P = line_points(ph, (x0, y0), (x1, y1), a.kind)
+            if len(P) >= 20:
+                lines.append(P)
+            else:
+                print(f"  {ph.name}: no {a.kind} found along ({x0:.0f}, {y0:.0f}) to ({x1:.0f}, {y1:.0f}): check the ends")
+    if len(lines) < 2:
+        raise SystemExit("need at least 2 lines found")
+    r = fit_lens(lines, size, base.f_px, k2=a.k2, base=base)
+    cam = r["camera"]
+    cam.k1_err = max(abs(r["k1_err_abs"] / r["k1"]) if r["k1"] else 1.0, 0.05)
+    cam.name = f"{base.name or 'camera'}; k from {r['n_lines']} straight lines"
+    cam.to_json(a.output)
+    print(f"k1 = {r['k1']:.5f} +- {r['k1_err_abs']:.5f}" + (f", k2 = {r['k2']:.6f} +- {r['k2_err_abs']:.6f}" if a.k2 else "")
+          + f"  ({r['n_lines']} lines, {r['n_points']} points)")
+    print(f"line straightness: {r['rms_before_px']:.2f} px rms without the lens model, {r['rms_after_px']:.2f} px with it")
+    if r["n_dropped"]:
+        print(f"  {r['n_dropped']} stray points dropped (> 4 x robust rms from their line); with every point k1 = {r['k1_all']:.5f}")
+    if r["rms_after_px"] > 0.5:
+        print("  [warn] the lines are not straight to 0.5 px even with the lens model: check what was found (other edges, glare, a bent edge)")
+    if r["reach"] < 0.6:
+        print("  [warn] the lines stay near the centre (reach {:.0%} of the half-diagonal): add lines near the edges".format(r["reach"]))
+    print(f"wrote {a.output} (use it as --camera)")
+
+
 def cmd_demo(a):
     from . import synth
 
@@ -264,6 +299,15 @@ def register(sub):
     s.add_argument("--encoder", required=True, help="CSV setting,value_deg")
     s.add_argument("-o", "--output", default="encoder")
     s.set_defaults(func=cmd_encoder)
+    s = sub.add_parser("lens", help="lens distortion (k1) from lines that are straight in the world, e.g. for raw files")
+    s.add_argument("photos", nargs="+")
+    s.add_argument("--line", nargs=4, type=float, action="append", required=True, metavar=("X0", "Y0", "X1", "Y1"),
+                   help="ends of a straight line in the photo (px); repeat for each line, near the edges is best")
+    s.add_argument("--kind", default="edge", choices=["edge", "dark"], help="light/dark edge, or a thin dark line")
+    s.add_argument("--camera", default="50/5.76", help="start values (preset, camera.json or f_mm/pixel_um)")
+    s.add_argument("--k2", action="store_true", help="also fit k2 (wide lenses, lines reaching the corners)")
+    s.add_argument("-o", "--output", default="camera.json")
+    s.set_defaults(func=cmd_lens)
     s = sub.add_parser("demo", help="write a synthetic burst with a known answer, to try the commands")
     s.add_argument("-n", type=int, default=5)
     s.add_argument("-o", "--output", default="demo")
