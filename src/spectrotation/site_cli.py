@@ -117,6 +117,53 @@ def cmd_wires(a):
     print(f"wrote {out}")
 
 
+def combine(files, key="theta_gravity_deg"):
+    """Several hangings (and cameras) of the string: the weighted mean of `key` from each wires.json, the scatter
+    test, and the total error. Per hang, the photo and FARO-point errors are independent; the site-plan estimates are
+    common to all hangs and are added once, at the end. When the hangs scatter more than their errors (chi2/ndf > 1)
+    the error of the mean is scaled up by sqrt(chi2/ndf), never down."""
+    rows = []
+    for f in files:
+        w = json.load(open(f))
+        e = w["wires"]["errors_deg"][key]
+        rows.append((str(f), w["wires"][key], float(np.hypot(e["photos"], e["faro_points"]))))
+    v = np.array([r[1] for r in rows])
+    e = np.array([r[2] for r in rows])
+    wt = 1 / e**2
+    mean = float(np.sum(wt * v) / wt.sum())
+    err_stat = float(1 / np.sqrt(wt.sum()))
+    ndf = len(v) - 1
+    chi2 = float(np.sum(wt * (v - mean) ** 2))
+    scale = float(np.sqrt(max(chi2 / ndf, 1.0))) if ndf > 0 else 1.0
+    bud = json.load(open(files[0]))[key.replace("_deg", "_budget")]["terms"]
+    common = {k: v_ for k, v_ in bud.items() if "(estimate)" in k}
+    terms = {f"hangs ({len(v)}, scatter-checked)": err_stat * scale} | common
+    total = float(np.sqrt(sum(t**2 for t in terms.values())))
+    return dict(key=key, mean_deg=mean, error_deg=total, stat_deg=err_stat, scale=scale, chi2=chi2, ndf=ndf,
+                hangs=[dict(file=r[0], value_deg=r[1], error_deg=r[2]) for r in rows], terms=terms)
+
+
+def cmd_combine(a):
+    from . import site_plots
+    from .plots import save
+
+    out = Path(a.output)
+    out.mkdir(parents=True, exist_ok=True)
+    res = {}
+    for key, label in (("theta_gravity_deg", "Wires vs gravity"), ("theta_smr_deg", "Wires vs SMRs")):
+        c = combine(a.files, key)
+        res[key] = c
+        p = 1 - __import__("scipy.stats", fromlist=["chi2"]).chi2.cdf(c["chi2"], c["ndf"]) if c["ndf"] else float("nan")
+        print(f"{label}: {c['mean_deg']:+.4f} +- {c['error_deg']:.4f} deg from {len(c['hangs'])} hangs "
+              f"(scatter chi2 {c['chi2']:.1f} for {c['ndf']}, p = {p:.2f}"
+              + (f"; hangs scatter more than their errors: error scaled x{c['scale']:.2f})" if c["scale"] > 1 else ")"))
+        save(site_plots.combine_figure(c, label), out / f"combined_{key[6:-4]}.png")
+        save(site_plots.budget_figure(c["terms"], c["error_deg"], f"{label}, combined: error terms"),
+             out / f"budget_combined_{key[6:-4]}.png")
+    _dump(res, out / "combined.json")
+    print(f"wrote {out}")
+
+
 def cmd_encoder(a):
     from . import faro, site_plots
     from .plots import save
@@ -189,6 +236,10 @@ def register(sub):
     s.add_argument("--estimates", help="JSON {term: deg} to replace the site-plan estimates")
     s.add_argument("-o", "--output", default="hang1")
     s.set_defaults(func=cmd_wires)
+    s = sub.add_parser("combine", help="several hangings / cameras: one number, the scatter test, the total error")
+    s.add_argument("files", nargs="+", help="wires.json of each hang (from `spectrotation wires`)")
+    s.add_argument("-o", "--output", default="combined")
+    s.set_defaults(func=cmd_combine)
     s = sub.add_parser("encoder", help="grid rotation per setting from the SMRs, and the encoder map")
     s.add_argument("faro", help="FARO export with points named <setting>_grid<k>")
     s.add_argument("--encoder", required=True, help="CSV setting,value_deg")

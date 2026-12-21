@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from . import style
@@ -13,6 +15,13 @@ INK = "#222222"
 def _deg(v, sig=2):
     nd = max(sig - 1 - int(np.floor(np.log10(abs(v)))), 0) if v else 0
     return f"{v:.{nd}f}"
+
+
+def _pm(v, e):
+    """Value and error with the error's decimals (2 significant digits of the error)."""
+    es = _deg(e)
+    nd = len(es.split(".")[1]) if "." in es else 0
+    return f"{v:.{nd}f} $\\pm$ {es}"
 
 
 def string_figure(res, title="String vs wire normal"):
@@ -58,7 +67,7 @@ def string_figure(res, title="String vs wire normal"):
         bx.set_xlabel("photo")
         bx.set_ylabel("string vs wire normal (deg)")
         bx.text(0.02, 0.97, "band: total error", transform=bx.transAxes, va="top", fontsize=9, color="#666666")
-        bx.set_title(f"{title}: {_deg(m, 3)} $\\pm$ {_deg(e)} deg", fontsize=11, loc="right")
+        bx.set_title(f"{title}: {_pm(m, e)} deg", fontsize=11, loc="right")
     return fig
 
 
@@ -117,4 +126,24 @@ def encoder_figure(enc, faro_deg, m, flagged=()):
         bx.set_xlabel("encoder (deg)")
         bx.set_xticks(range(0, 361, 90))
         ax.set_title(f"encoder map: {m['order']} harmonics; after it {_deg(h)} deg rms (held out)", fontsize=11, loc="left")
+    return fig
+
+
+def combine_figure(c, label):
+    """Each hang with its own error (photos and FARO points), the combined value and its total error."""
+    import matplotlib.pyplot as plt
+
+    h = c["hangs"]
+    with style.context():
+        fig, ax = plt.subplots(figsize=(6.5, 0.4 * len(h) + 1.8))
+        y = np.arange(len(h))[::-1] + 1
+        ax.axvspan(c["mean_deg"] - c["error_deg"], c["mean_deg"] + c["error_deg"], color="#e6e6e6", lw=0)
+        ax.axvline(c["mean_deg"], color=INK, lw=1)
+        ax.errorbar([r["value_deg"] for r in h], y, xerr=[r["error_deg"] for r in h], fmt="o", color="#1b3a6b",
+                    ms=5, capsize=0, lw=1.2)
+        ax.set_yticks(y)
+        ax.set_yticklabels([Path(r["file"]).parent.name.replace("_", " ") or str(i + 1) for i, r in enumerate(h)])
+        ax.set_xlabel(f"{label.lower()} (deg)")
+        ax.set_title(f"{label}: {_pm(c['mean_deg'], c['error_deg'])} deg (band: total error)",
+                     fontsize=11, loc="left")
     return fig
