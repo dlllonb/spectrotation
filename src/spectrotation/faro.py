@@ -60,9 +60,7 @@ def read_points(path) -> dict[str, Point]:
     by = {}
     for name, xyz in rows:
         by.setdefault(name, []).append(xyz)
-    return {
-        k: Point(np.mean(v, 0), np.std(v, 0, ddof=1) if len(v) > 1 else np.zeros(3), len(v)) for k, v in by.items()
-    }
+    return {k: Point(np.mean(v, 0), np.std(v, 0, ddof=1) if len(v) > 1 else np.zeros(3), len(v)) for k, v in by.items()}
 
 
 def _unit(v):
@@ -127,8 +125,9 @@ def wires(string_ends, screen_pts, smr_pts, delta_deg, smr_pair=(0, 1)) -> dict:
     )
 
 
-def wires_with_errors(string_ends, screen_pts, smr_pts, delta_deg, delta_err_deg, point_err_mm=0.02, n_mc=2000,
-                      smr_pair=(0, 1), seed=0) -> dict:
+def wires_with_errors(
+    string_ends, screen_pts, smr_pts, delta_deg, delta_err_deg, point_err_mm=0.02, n_mc=2000, smr_pair=(0, 1), seed=0
+) -> dict:
     """wires() plus Monte Carlo errors: FARO point scatter (point_err_mm per axis) and the photo error, separately."""
     base = wires(string_ends, screen_pts, smr_pts, delta_deg, smr_pair)
     rng = np.random.default_rng(seed)
@@ -211,8 +210,14 @@ def grid_rotations(sets: dict, encoder: dict | None = None) -> dict:
             if best is None or np.std(r) < best[0]:
                 best = (np.std(r), (enc - enc[0]) + r)
         ang = best[1]
-    return dict(settings=names, angle_deg=ang.tolist(), axis=axis.tolist(), swing_deg=swing, fit_rms_um=fit_um,
-                axis_vs_vertical_deg=float(np.degrees(np.arccos(abs(axis @ UP)))))
+    return dict(
+        settings=names,
+        angle_deg=ang.tolist(),
+        axis=axis.tolist(),
+        swing_deg=swing,
+        fit_rms_um=fit_um,
+        axis_vs_vertical_deg=float(np.degrees(np.arccos(abs(axis @ UP)))),
+    )
 
 
 def settings_from_points(points: dict[str, Point], pattern=r"^(?P<setting>.+?)_grid(?P<smr>\d+)$") -> dict:
@@ -255,9 +260,16 @@ def encoder_map(encoder_deg, faro_deg, max_order=10) -> dict:
     A = _design(x, N)
     c, *_ = np.linalg.lstsq(A, y, rcond=None)
     xx = np.linspace(0, 360, 721)
-    return dict(order=N, heldout_rms_deg=dict(tab)[N], loo_table=tab, coef=c.tolist(), residual_deg=(y - A @ c).tolist(),
-                curve_x=xx.tolist(), curve_deg=(_design(xx, N) @ c).tolist(),
-                peak_to_peak_deg=float(np.ptp(_design(xx, N) @ c)))
+    return dict(
+        order=N,
+        heldout_rms_deg=dict(tab)[N],
+        loo_table=tab,
+        coef=c.tolist(),
+        residual_deg=(y - A @ c).tolist(),
+        curve_x=xx.tolist(),
+        curve_deg=(_design(xx, N) @ c).tolist(),
+        peak_to_peak_deg=float(np.ptp(_design(xx, N) @ c)),
+    )
 
 
 def apply_map(m: dict, encoder_deg) -> np.ndarray:
@@ -279,5 +291,10 @@ def encoder_map_checked(encoder_deg, faro_deg, max_order=10, flag_at=5.0) -> dic
     robust = max(1.4826 * np.median(np.abs(r - np.median(r))), 1e-4)  # floor: 0.1 mdeg, below any real map
     bad = np.abs(r - np.median(r)) > flag_at * robust
     m = encoder_map(x[~bad], f[~bad], max_order) if bad.any() else m_all
-    return dict(map=m, map_all=m_all, flagged=np.flatnonzero(bad).tolist(),
-                flagged_heldout_deg=r[bad].tolist(), robust_heldout_rms_deg=float(robust))
+    return dict(
+        map=m,
+        map_all=m_all,
+        flagged=np.flatnonzero(bad).tolist(),
+        flagged_heldout_deg=r[bad].tolist(),
+        robust_heldout_rms_deg=float(robust),
+    )

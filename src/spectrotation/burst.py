@@ -63,8 +63,14 @@ def extract(paths, marks: Marks, camera: Camera, laser="green", log=print) -> li
         rw = measure_row(ph, marks.zero_order, marks.row_point, laser)
         # mask around each spot along the string: saturated spots have wide halos (the 12-17 values)
         spot_r = np.where(rw.sat[rw.good] > 0, 0.45, 0.32) * rw.spacing
-        tr = strings.trace(ph, marks.string[0], marks.string[1], rw.xy[rw.good], spot_r=spot_r) if marks.string else None
-        pl = rectify.plane_from_rectangles(ph, camera, marks.rectangles, marks.rectangle_tolerance_deg) if marks.rectangles else None
+        tr = (
+            strings.trace(ph, marks.string[0], marks.string[1], rw.xy[rw.good], spot_r=spot_r) if marks.string else None
+        )
+        pl = (
+            rectify.plane_from_rectangles(ph, camera, marks.rectangles, marks.rectangle_tolerance_deg)
+            if marks.rectangles
+            else None
+        )
         n_str = {c: len(tr.ch[c]["t"]) for c in "RGB"} if tr is not None else "none (row only)"
         log(f"  {ph.name}: {int(rw.good.sum())} spots ({int((rw.sat > 0).sum())} saturated), string chunks {n_str}")
         out.append(PhotoData(ph.name, size, rw, tr, pl))
@@ -206,10 +212,18 @@ def analyse(data, camera, gate_px=GATES[1]) -> dict:
     checks = _checks(data, base, S, geo, planes)
     for name, v in variants.items():
         dv = v - S["value"]
-        checks.append(("ok" if abs(dv) < tot else "warn",
-                       f"{name}: {v:+.4f} deg ({dv:+.4f})" + ("" if abs(dv) < tot else
-                       ": the screened spots matter; look at them (`spectrotation check` picture): orders merged "
-                       "with the zero-order glare and detections past the row's end are expected; anything else is not")))
+        checks.append(
+            (
+                "ok" if abs(dv) < tot else "warn",
+                f"{name}: {v:+.4f} deg ({dv:+.4f})"
+                + (
+                    ""
+                    if abs(dv) < tot
+                    else ": the screened spots matter; look at them (`spectrotation check` picture): orders merged "
+                    "with the zero-order glare and detections past the row's end are expected; anything else is not"
+                ),
+            )
+        )
     return dict(
         string_vs_wire_normal_deg=S["value"],
         error_deg=tot,
@@ -230,28 +244,67 @@ def _checks(data, base, S, geo, planes):
     """Plain-language quick-look checks: (level, message), level 'ok' / 'warn' / 'bad'."""
     out = []
     sat = np.mean([np.mean(d.row.sat[d.row.good] > 0) for d in data])
-    out.append(("ok" if sat < 0.3 else "warn", f"{100 * sat:.0f} % of the spots saturated" + ("" if sat < 0.3 else ": lower the exposure")))
+    out.append(
+        (
+            "ok" if sat < 0.3 else "warn",
+            f"{100 * sat:.0f} % of the spots saturated" + ("" if sat < 0.3 else ": lower the exposure"),
+        )
+    )
     nsat = [d.row.glare_nsat for d in data]
-    out.append(("ok" if min(nsat) > 0 else "warn", "zero order (glare) found in every photo" if min(nsat) > 0 else "no saturated glare in some photos: the zero order is the brightest point"))
+    out.append(
+        (
+            "ok" if min(nsat) > 0 else "warn",
+            "zero order (glare) found in every photo"
+            if min(nsat) > 0
+            else "no saturated glare in some photos: the zero order is the brightest point",
+        )
+    )
     off = abs(geo["string_offset_px"])
     lvl = "ok" if off >= 15 else ("warn" if off >= 8 else "bad")
-    msg = {"ok": "", "warn": ": closer than 15 px pulls the spot centroids a little", "bad": ": on the spots; hang it about 20 px beside them"}[lvl]
+    msg = {
+        "ok": "",
+        "warn": ": closer than 15 px pulls the spot centroids a little",
+        "bad": ": on the spots; hang it about 20 px beside them",
+    }[lvl]
     out.append((lvl, f"string {off:.0f} px from the row{msg}"))
     if len(data) > 1:
         ang = [np.degrees(np.arctan2(d.row.direction[1], d.row.direction[0])) for d in data]
         sd = float(np.std(ang, ddof=1))
-        out.append(("ok" if sd < 0.003 else "warn", f"row direction steady to {sd:.4f} deg between photos" + ("" if sd < 0.003 else ": did the camera or laser move?")))
-        out.append(("ok" if S["photo_sd"] < 0.01 else "warn", f"string angle scatter {S['photo_sd']:.4f} deg per photo"))
+        out.append(
+            (
+                "ok" if sd < 0.003 else "warn",
+                f"row direction steady to {sd:.4f} deg between photos"
+                + ("" if sd < 0.003 else ": did the camera or laser move?"),
+            )
+        )
+        out.append(
+            ("ok" if S["photo_sd"] < 0.01 else "warn", f"string angle scatter {S['photo_sd']:.4f} deg per photo")
+        )
     if planes:
         t = max(abs(v) for v in planes[0].tilt_deg)
-        out.append(("ok" if t < 5 else "warn", "camera %.1f / %.1f deg off square to the screen" % tuple(planes[0].tilt_deg) + ("" if t < 5 else ": corrected, but square it up if you can")))
+        out.append(
+            (
+                "ok" if t < 5 else "warn",
+                "camera %.1f / %.1f deg off square to the screen" % tuple(planes[0].tilt_deg)
+                + ("" if t < 5 else ": corrected, but square it up if you can"),
+            )
+        )
     else:
         out.append(("bad", "no rectangle marked: perspective not corrected (mark the printed square)"))
-    out.append(("ok", f"beam tilt psi {geo['psi_deg']:.3f} deg (row curvature); row model rms {geo['along_rms_px']:.1f} px along"))
+    out.append(
+        (
+            "ok",
+            f"beam tilt psi {geo['psi_deg']:.3f} deg (row curvature); row model rms {geo['along_rms_px']:.1f} px along",
+        )
+    )
     off = [int(n_.split()[0]) for d in data for n_ in d.row.notes if "spots off the row" in n_]
     if off:
-        out.append(("ok" if max(off) <= 3 else "warn",
-                    f"{sum(off)} spots off the row in {len(off)} of {len(data)} photos (> 6 x robust rms), not used"))
+        out.append(
+            (
+                "ok" if max(off) <= 3 else "warn",
+                f"{sum(off)} spots off the row in {len(off)} of {len(data)} photos (> 6 x robust rms), not used",
+            )
+        )
     for d in data:
         for n_ in d.row.notes:
             if "spots off the row" not in n_:
@@ -284,11 +337,16 @@ def analyse_row(data, camera) -> dict:
         psi_err_deg=float(psi.std(ddof=1) / np.sqrt(n)) if n > 1 else float("nan"),
         camera_tilt_deg=list(planes[0].tilt_deg) if planes else None,
         sign="image angle of the wire normal in the face-on view, from image x toward image y (y down); compare "
-             "only within one camera pose (e.g. with the string vs with it removed)",
+        "only within one camera pose (e.g. with the string vs with it removed)",
     )
     chk = []
     sat = np.mean([np.mean(d.row.sat[d.row.good] > 0) for d in data])
-    chk.append(("ok" if sat < 0.3 else "warn", f"{100 * sat:.0f} % of the spots saturated" + ("" if sat < 0.3 else ": lower the exposure")))
+    chk.append(
+        (
+            "ok" if sat < 0.3 else "warn",
+            f"{100 * sat:.0f} % of the spots saturated" + ("" if sat < 0.3 else ": lower the exposure"),
+        )
+    )
     sd = float(ang.std(ddof=1)) if n > 1 else 0.0
     chk.append(("ok" if sd < 0.003 else "warn", f"wire normal steady to {sd:.4f} deg between photos"))
     chk.append(("ok", f"beam tilt psi {out['psi_deg']:.3f} +- {out['psi_err_deg']:.3f} deg"))
@@ -322,10 +380,26 @@ def quick_check(photo, marks, camera, laser="green", overlay=None) -> list:
     rw = measure_row(ph, marks.zero_order, marks.row_point, laser)
     out = []
     n, sat = int(rw.good.sum()), float(np.mean(rw.sat[rw.good] > 0)) if rw.good.any() else 1.0
-    out.append(("ok" if n >= 15 else "bad", f"{n} spots on the row" + ("" if n >= 15 else ": is the laser on and the row point right?")))
-    out.append(("ok" if sat < 0.3 else "warn", f"{100 * sat:.0f} % of the spots saturated" + ("" if sat < 0.3 else ": lower the exposure")))
-    out.append(("ok" if rw.glare_nsat > 0 else "warn", "zero order (glare) in view" if rw.glare_nsat > 0
-                else "no saturated zero order near the mark: is it in the frame?"))
+    out.append(
+        (
+            "ok" if n >= 15 else "bad",
+            f"{n} spots on the row" + ("" if n >= 15 else ": is the laser on and the row point right?"),
+        )
+    )
+    out.append(
+        (
+            "ok" if sat < 0.3 else "warn",
+            f"{100 * sat:.0f} % of the spots saturated" + ("" if sat < 0.3 else ": lower the exposure"),
+        )
+    )
+    out.append(
+        (
+            "ok" if rw.glare_nsat > 0 else "warn",
+            "zero order (glare) in view"
+            if rw.glare_nsat > 0
+            else "no saturated zero order near the mark: is it in the frame?",
+        )
+    )
     s_pts = None
     if marks.string:
         spot_r = np.where(rw.sat[rw.good] > 0, 0.45, 0.32) * rw.spacing
@@ -339,8 +413,15 @@ def quick_check(photo, marks, camera, laser="green", overlay=None) -> list:
             inside = (sp[:, 0] > t.min()) & (sp[:, 0] < t.max())
             off = float(np.median(np.abs(sp[inside, 1] - (c0 + c1 * sp[inside, 0])))) if inside.any() else np.nan
             lvl = "ok" if off >= 15 else ("warn" if off >= 8 else "bad")
-            out.append((lvl, f"string {off:.0f} px from the spots" + {"ok": "", "warn": ": move it to about 20 px",
-                                                                        "bad": ": on the spots; move it to about 20 px"}[lvl]))
+            out.append(
+                (
+                    lvl,
+                    f"string {off:.0f} px from the spots"
+                    + {"ok": "", "warn": ": move it to about 20 px", "bad": ": on the spots; move it to about 20 px"}[
+                        lvl
+                    ],
+                )
+            )
             s_pts = tr.c[None, :] + t[:, None] * tr.d + s[:, None] * nrm
         else:
             out.append(("bad", "string not found along the marked line: is it lit and in focus? (or re-mark it)"))
@@ -348,8 +429,13 @@ def quick_check(photo, marks, camera, laser="green", overlay=None) -> list:
         try:
             pl = rectify.plane_from_rectangles(ph, camera, marks.rectangles, marks.rectangle_tolerance_deg, n_mc=50)
             t_ = max(abs(v) for v in pl.tilt_deg)
-            out.append(("ok" if t_ < 5 else "warn", "camera %.1f / %.1f deg off square to the screen" % tuple(pl.tilt_deg)
-                        + ("" if t_ < 5 else ": square it up if you can (it is corrected, but less is better)")))
+            out.append(
+                (
+                    "ok" if t_ < 5 else "warn",
+                    "camera %.1f / %.1f deg off square to the screen" % tuple(pl.tilt_deg)
+                    + ("" if t_ < 5 else ": square it up if you can (it is corrected, but less is better)"),
+                )
+            )
         except Exception as e:  # noqa: BLE001
             out.append(("bad", f"square not measured ({e}): is it in view, and are the marked corners right?"))
     else:
@@ -380,5 +466,7 @@ def _overlay(ph, rw, s_pts, marks, path):
             q = np.vstack([r, r[:1]]) / k
             ax.plot(q[:, 0], q[:, 1], "-", color="#1b3a6b", lw=1)
         ax.set_axis_off()
-        ax.set_title(f"{ph.name.replace('_', ' ')}: spots (green; screened out: red x), string (red), square (navy)", fontsize=9)
+        ax.set_title(
+            f"{ph.name.replace('_', ' ')}: spots (green; screened out: red x), string (red), square (navy)", fontsize=9
+        )
     save(fig, path)

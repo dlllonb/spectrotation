@@ -32,8 +32,11 @@ def line_points(photo, p0, p1, kind="edge") -> np.ndarray:
             tr = strings.trace(photo, a, b)
             g = tr.ch.get("G", {})
             nrm = np.array([-tr.d[1], tr.d[0]])
-            pts = (tr.c[None, :] + np.asarray(g.get("t", []))[:, None] * tr.d + np.asarray(g.get("s", []))[:, None] * nrm
-                   if len(g.get("t", [])) else np.zeros((0, 2)))
+            pts = (
+                tr.c[None, :] + np.asarray(g.get("t", []))[:, None] * tr.d + np.asarray(g.get("s", []))[:, None] * nrm
+                if len(g.get("t", []))
+                else np.zeros((0, 2))
+            )
         if len(pts):
             out.append(pts)
     return np.vstack(out) if out else np.zeros((0, 2))
@@ -86,7 +89,15 @@ def _fit(lines, size, f_px, k2=False, base: Camera | None = None) -> dict:
     before = _resid(lines, Camera(f_px=f_px), size)
     c = np.array(size) / 2.0
     rmax = max(float(np.max(np.linalg.norm(P - c, axis=1))) for P in lines) / np.linalg.norm(c)
-    return dict(k1=float(sol.x[0]), k2=float(sol.x[1]) if k2 else 0.0, k1_err_abs=float(np.sqrt(cov[0, 0])),
-                k2_err_abs=float(np.sqrt(cov[1, 1])) if k2 else 0.0, rms_before_px=float(np.std(before)),
-                rms_after_px=float(np.std(sol.fun)), n_points=int(len(sol.fun)), n_lines=len(lines),
-                reach=rmax, camera=cam(sol.x))
+    return dict(
+        k1=float(sol.x[0]),
+        k2=float(sol.x[1]) if k2 else 0.0,
+        k1_err_abs=float(np.sqrt(cov[0, 0])),
+        k2_err_abs=float(np.sqrt(cov[1, 1])) if k2 else 0.0,
+        rms_before_px=float(np.std(before)),
+        rms_after_px=float(np.std(sol.fun)),
+        n_points=int(len(sol.fun)),
+        n_lines=len(lines),
+        reach=rmax,
+        camera=cam(sol.x),
+    )

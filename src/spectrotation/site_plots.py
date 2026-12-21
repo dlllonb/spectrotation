@@ -120,12 +120,21 @@ def encoder_figure(enc, faro_deg, m, flagged=()):
             for a_ in (ax, bx):
                 yy = y if a_ is ax else r
                 a_.plot(x[~keep], yy[~keep], "o", ms=5, mfc="none", mec="#c23b22", mew=1.2)
-            bx.text(0.01, 0.95, "red: far off the map, not used (check them)", transform=bx.transAxes, va="top",
-                    fontsize=9, color="#c23b22")
+            bx.text(
+                0.01,
+                0.95,
+                "red: far off the map, not used (check them)",
+                transform=bx.transAxes,
+                va="top",
+                fontsize=9,
+                color="#c23b22",
+            )
         bx.set_ylabel("after the map (deg)")
         bx.set_xlabel("encoder (deg)")
         bx.set_xticks(range(0, 361, 90))
-        ax.set_title(f"encoder map: {m['order']} harmonics; after it {_deg(h)} deg rms (held out)", fontsize=11, loc="left")
+        ax.set_title(
+            f"encoder map: {m['order']} harmonics; after it {_deg(h)} deg rms (held out)", fontsize=11, loc="left"
+        )
     return fig
 
 
@@ -139,11 +148,18 @@ def combine_figure(c, label):
         y = np.arange(len(h))[::-1] + 1
         ax.axvspan(c["mean_deg"] - c["error_deg"], c["mean_deg"] + c["error_deg"], color="#e6e6e6", lw=0)
         ax.axvline(c["mean_deg"], color=INK, lw=1)
-        ax.errorbar([r["value_deg"] for r in h], y, xerr=[r["error_deg"] for r in h], fmt="o", color="#1b3a6b",
-                    ms=5, capsize=0, lw=1.2)
+        ax.errorbar(
+            [r["value_deg"] for r in h],
+            y,
+            xerr=[r["error_deg"] for r in h],
+            fmt="o",
+            color="#1b3a6b",
+            ms=5,
+            capsize=0,
+            lw=1.2,
+        )
         ax.set_yticks(y)
         ax.set_yticklabels([Path(r["file"]).parent.name.replace("_", " ") or str(i + 1) for i, r in enumerate(h)])
         ax.set_xlabel(f"{label.lower()} (deg)")
-        ax.set_title(f"{label}: {_pm(c['mean_deg'], c['error_deg'])} deg (band: total error)",
-                     fontsize=11, loc="left")
+        ax.set_title(f"{label}: {_pm(c['mean_deg'], c['error_deg'])} deg (band: total error)", fontsize=11, loc="left")
     return fig

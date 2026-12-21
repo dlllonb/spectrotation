@@ -40,7 +40,9 @@ def _edge_points(gray, p0, p1):
     ts = np.arange(0.1 * L, 0.9 * L, 2.0)
     ss = np.arange(-SEARCH, SEARCH + 0.01, 0.5)
     P = p0[None, None, :] + ts[:, None, None] * d + ss[None, :, None] * n
-    B = ndi.map_coordinates(gray, [P[..., 1].ravel(), P[..., 0].ravel()], order=1, cval=np.nan).reshape(len(ts), len(ss))
+    B = ndi.map_coordinates(gray, [P[..., 1].ravel(), P[..., 0].ravel()], order=1, cval=np.nan).reshape(
+        len(ts), len(ss)
+    )
     G = np.gradient(ndi.gaussian_filter1d(B, 1.0, axis=1), axis=1)
     good_rows = ~np.isnan(G).any(1)
     # polarity: the sign of the strongest gradient along most of the side (dark-to-light or light-to-dark)

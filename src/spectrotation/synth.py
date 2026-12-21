@@ -61,7 +61,9 @@ class Scene:
         w = np.cos(np.radians(self.wire_deg)) * right + np.sin(np.radians(self.wire_deg)) * up_in
         ghat = _unit(np.cross(n_grid, w))  # grating vector (in plane, perpendicular to the wires)
         # beam: in the plane (ghat, n_grid) turned by psi toward w, plus a small incidence about w
-        k_in = _unit(np.cos(np.radians(self.psi_deg)) * _unit(n_grid + 0.03 * ghat) + np.sin(np.radians(self.psi_deg)) * w)
+        k_in = _unit(
+            np.cos(np.radians(self.psi_deg)) * _unit(n_grid + 0.03 * ghat) + np.sin(np.radians(self.psi_deg)) * w
+        )
         s0 = g0 + self.screen_dist_mm * beam0
         n_scr = _rot(UP, self.screen_yaw_deg) @ _rot([1, 0, 0], self.screen_lean_deg) @ (-beam0)  # toward the grid
         spots = {}
@@ -94,9 +96,23 @@ class Scene:
         x = _unit(np.cross(z, -UP))  # image x to the right, y down: up on the screen is up in the photo
         y = np.cross(z, x)
         Rc = np.array([x, y, z])
-        smr = np.array([g0 + 30 * n_grid + 250 * (ca * right + cb * up_in) for ca, cb in ((-1, 1), (1, 1), (1, -1), (-1, -1))])
-        return dict(n_grid=n_grid, w=w, n_scr=n_scr, spots=spots, string=string, square=square, cpos=cpos, Rc=Rc,
-                    u_wn=u_wn, smr=smr, screen_pts=np.vstack([square, string]), right=right)
+        smr = np.array(
+            [g0 + 30 * n_grid + 250 * (ca * right + cb * up_in) for ca, cb in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+        )
+        return dict(
+            n_grid=n_grid,
+            w=w,
+            n_scr=n_scr,
+            spots=spots,
+            string=string,
+            square=square,
+            cpos=cpos,
+            Rc=Rc,
+            u_wn=u_wn,
+            smr=smr,
+            screen_pts=np.vstack([square, string]),
+            right=right,
+        )
 
     def camera(self):
         return Camera(f_px=self.f_px, k1=self.k1, name="synthetic")
@@ -197,8 +213,13 @@ def make_burst(out_dir, n_photos=5, scene: Scene | None = None, seed=0) -> dict:
     ref = _unit(ref - (ref @ sc["n_grid"]) * sc["n_grid"])
     view = -sc["n_grid"]
     theta_smr = float(np.degrees(np.arctan2(np.cross(ref, sc["w"]) @ view, ref @ sc["w"])))
-    truth = dict(wire_deg=scene.wire_deg, delta_deg=scene.delta_deg, psi_deg=scene.psi_deg, theta_smr_deg=theta_smr,
-                 photos=[p.name for p in paths])
+    truth = dict(
+        wire_deg=scene.wire_deg,
+        delta_deg=scene.delta_deg,
+        psi_deg=scene.psi_deg,
+        theta_smr_deg=theta_smr,
+        photos=[p.name for p in paths],
+    )
     with open(out / "truth.json", "w") as fh:
         json.dump(truth, fh, indent=1)
     return truth

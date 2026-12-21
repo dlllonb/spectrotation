@@ -90,8 +90,12 @@ def test_quick_check_on_synthetic(tmp_path):
     from spectrotation import synth
 
     synth.make_burst(tmp_path, n_photos=1)
-    res = burst.quick_check(next(tmp_path.glob("SYN_*.png")), tmp_path / "marks.json", str(tmp_path / "camera.json"),
-                            overlay=tmp_path / "check.png")
+    res = burst.quick_check(
+        next(tmp_path.glob("SYN_*.png")),
+        tmp_path / "marks.json",
+        str(tmp_path / "camera.json"),
+        overlay=tmp_path / "check.png",
+    )
     assert not any(lvl == "bad" for lvl, _ in res), res
     assert any(m.startswith("string") and lvl == "ok" for lvl, m in res)
     assert (tmp_path / "check.png").exists()
@@ -102,8 +106,10 @@ def test_combine_scales_up_when_hangs_scatter(tmp_path):
 
     files = []
     for i, v in enumerate([0.300, 0.301, 0.299, 0.330]):  # the last hang is far off its error
-        w = dict(wires=dict(theta_gravity_deg=v, errors_deg=dict(theta_gravity_deg=dict(photos=0.002, faro_points=0.0005))),
-                 theta_gravity_budget=dict(terms={"string sag (estimate)": 0.0015}))
+        w = dict(
+            wires=dict(theta_gravity_deg=v, errors_deg=dict(theta_gravity_deg=dict(photos=0.002, faro_points=0.0005))),
+            theta_gravity_budget=dict(terms={"string sag (estimate)": 0.0015}),
+        )
         f = tmp_path / f"h{i}.json"
         f.write_text(json.dumps(w))
         files.append(f)
@@ -119,7 +125,9 @@ def test_row_only_burst(tmp_path):
     truth = synth.make_burst(tmp_path, n_photos=3)
     m = burst.Marks.load(tmp_path / "marks.json")
     m.string = []
-    res, _ = burst.measure_burst(sorted(tmp_path.glob("SYN_*.png")), m, str(tmp_path / "camera.json"), log=lambda *a: None)
+    res, _ = burst.measure_burst(
+        sorted(tmp_path.glob("SYN_*.png")), m, str(tmp_path / "camera.json"), log=lambda *a: None
+    )
     assert "string_vs_wire_normal_deg" not in res
     assert res["psi_deg"] == pytest.approx(truth["psi_deg"], abs=0.01)
     assert res["error_deg"] < 0.002

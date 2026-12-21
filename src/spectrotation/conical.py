@@ -90,7 +90,9 @@ def _fit_along(t, q_fixed=None, p_start=None, max_order=None):
     from that model, so that every photo of a burst is numbered the same way."""
     qn = Q_NOMINAL if q_fixed is None else q_fixed
     ts = np.sort(t)
-    sp = np.median(np.abs(np.diff(ts)[np.abs(ts[1:]) < 800])) if (np.abs(ts) < 800).sum() > 3 else np.median(np.diff(ts))
+    sp = (
+        np.median(np.abs(np.diff(ts)[np.abs(ts[1:]) < 800])) if (np.abs(ts) < 800).sum() > 3 else np.median(np.diff(ts))
+    )
     t_all = t
     if p_start is None:
         n = _walk_orders(t, sp)

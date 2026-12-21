@@ -106,7 +106,9 @@ def _glare(G, c, d, near):
     p0 = c + t0 * d
     y0, x0 = int(round(p0[1])), int(round(p0[0]))
     win = G[max(y0 - 60, 0) : y0 + 61, max(x0 - 60, 0) : x0 + 61]
-    Y, X = np.mgrid[max(y0 - 60, 0) - y0 : min(y0 + 61, G.shape[0]) - y0, max(x0 - 60, 0) - x0 : min(x0 + 61, G.shape[1]) - x0]
+    Y, X = np.mgrid[
+        max(y0 - 60, 0) - y0 : min(y0 + 61, G.shape[0]) - y0, max(x0 - 60, 0) - x0 : min(x0 + 61, G.shape[1]) - x0
+    ]
     m = (win >= CLIP) & (X**2 + Y**2 <= 60**2)
     if m.sum() < 10:
         return p0, 0

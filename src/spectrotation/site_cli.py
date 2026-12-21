@@ -49,8 +49,14 @@ def cmd_check(a):
     for lvl, msg in res:
         print(f"  [{lvl:4s}] {msg}")
     worst = "bad" if any(r[0] == "bad" for r in res) else ("warn" if any(r[0] == "warn" for r in res) else "ok")
-    print({"ok": "ready: take the burst", "warn": "usable; fix the warnings if you can",
-           "bad": "fix the 'bad' lines before taking the burst"}[worst] + f"  (picture: {a.output})")
+    print(
+        {
+            "ok": "ready: take the burst",
+            "warn": "usable; fix the warnings if you can",
+            "bad": "fix the 'bad' lines before taking the burst",
+        }[worst]
+        + f"  (picture: {a.output})"
+    )
 
 
 def cmd_string(a):
@@ -65,8 +71,10 @@ def cmd_string(a):
     for lvl, msg in res["checks"]:
         print(f"  [{lvl:4s}] {msg}")
     if "string_vs_wire_normal_deg" not in res:  # row only
-        print(f"\nrow only: wire normal at image angle {res['wire_normal_image_angle_deg']:+.4f} +- "
-              f"{res['error_deg']:.4f} deg (face-on view); psi {res['psi_deg']:.3f} +- {res['psi_err_deg']:.3f} deg")
+        print(
+            f"\nrow only: wire normal at image angle {res['wire_normal_image_angle_deg']:+.4f} +- "
+            f"{res['error_deg']:.4f} deg (face-on view); psi {res['psi_deg']:.3f} +- {res['psi_err_deg']:.3f} deg"
+        )
         _dump({k: v for k, v in res.items() if not k.startswith("_")}, out / "results.json")
         print(f"wrote {out}")
         return
@@ -75,8 +83,10 @@ def cmd_string(a):
         f"({len(res['photos'])} photos; + = counterclockwise as seen from the camera)"
     )
     save(site_plots.string_figure(res), out / "string_vs_wire_normal.png")
-    save(site_plots.budget_figure(res["terms_deg"], res["error_deg"], "String vs wire normal: error terms", None),
-         out / "string_budget.png")
+    save(
+        site_plots.budget_figure(res["terms_deg"], res["error_deg"], "String vs wire normal: error terms", None),
+        out / "string_budget.png",
+    )
     _dump({k: v for k, v in res.items() if not k.startswith("_")}, out / "results.json")
     print(f"wrote {out}")
 
@@ -108,10 +118,14 @@ def cmd_wires(a):
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
     summary = dict(wires=w, string=tilt, photos=a.photos, faro=str(a.faro))
-    for key, label, est0 in (("theta_gravity_deg", "Wires vs gravity", ESTIMATES_GRAVITY),
-                             ("theta_smr_deg", "Wires vs SMRs", ESTIMATES_SMR)):
-        terms = {"photos (string vs wire normal)": w["errors_deg"][key]["photos"],
-                 "FARO points": w["errors_deg"][key]["faro_points"]}
+    for key, label, est0 in (
+        ("theta_gravity_deg", "Wires vs gravity", ESTIMATES_GRAVITY),
+        ("theta_smr_deg", "Wires vs SMRs", ESTIMATES_SMR),
+    ):
+        terms = {
+            "photos (string vs wire normal)": w["errors_deg"][key]["photos"],
+            "FARO points": w["errors_deg"][key]["faro_points"],
+        }
         est = _est(a.estimates, est0)
         terms.update({f"{k} (estimate)": v for k, v in est.items()})
         tot = float(np.sqrt(sum(v**2 for v in terms.values())))
@@ -126,11 +140,14 @@ def cmd_wires(a):
         psi = ph.get("geometry", {}).get("psi_deg", float("nan"))
         bias = float(np.degrees(np.arcsin(np.sin(np.radians(psi)) * (r2 - r1) / ln)))
         per_m = abs(r2 - r1) / (ln / 1000)
-        summary["beam_spot_check"] = dict(r1_mm=r1, r2_mm=r2, length_mm=ln, mm_per_m=per_m, psi_deg=psi,
-                                          chord_bias_size_deg=abs(bias))
-        print(f"string ends {r1:.0f} and {r2:.0f} mm from the beam spot ({per_m:.1f} mm per m of string; aim "
-              f"below 5): a straight chord would be off the wire normal by {abs(bias):.4f} deg at psi {psi:.3f}. "
-              "Not applied: the straightened row needs no correction; this checks the hang.")
+        summary["beam_spot_check"] = dict(
+            r1_mm=r1, r2_mm=r2, length_mm=ln, mm_per_m=per_m, psi_deg=psi, chord_bias_size_deg=abs(bias)
+        )
+        print(
+            f"string ends {r1:.0f} and {r2:.0f} mm from the beam spot ({per_m:.1f} mm per m of string; aim "
+            f"below 5): a straight chord would be off the wire normal by {abs(bias):.4f} deg at psi {psi:.3f}. "
+            "Not applied: the straightened row needs no correction; this checks the hang."
+        )
     _dump(summary, out / "wires.json")
     print(f"wrote {out}")
 
@@ -157,8 +174,17 @@ def combine(files, key="theta_gravity_deg"):
     common = {k: v_ for k, v_ in bud.items() if "(estimate)" in k}
     terms = {f"hangs ({len(v)}, scatter-checked)": err_stat * scale} | common
     total = float(np.sqrt(sum(t**2 for t in terms.values())))
-    return dict(key=key, mean_deg=mean, error_deg=total, stat_deg=err_stat, scale=scale, chi2=chi2, ndf=ndf,
-                hangs=[dict(file=r[0], value_deg=r[1], error_deg=r[2]) for r in rows], terms=terms)
+    return dict(
+        key=key,
+        mean_deg=mean,
+        error_deg=total,
+        stat_deg=err_stat,
+        scale=scale,
+        chi2=chi2,
+        ndf=ndf,
+        hangs=[dict(file=r[0], value_deg=r[1], error_deg=r[2]) for r in rows],
+        terms=terms,
+    )
 
 
 def cmd_combine(a):
@@ -172,12 +198,16 @@ def cmd_combine(a):
         c = combine(a.files, key)
         res[key] = c
         p = 1 - __import__("scipy.stats", fromlist=["chi2"]).chi2.cdf(c["chi2"], c["ndf"]) if c["ndf"] else float("nan")
-        print(f"{label}: {c['mean_deg']:+.4f} +- {c['error_deg']:.4f} deg from {len(c['hangs'])} hangs "
-              f"(scatter chi2 {c['chi2']:.1f} for {c['ndf']}, p = {p:.2f}"
-              + (f"; hangs scatter more than their errors: error scaled x{c['scale']:.2f})" if c["scale"] > 1 else ")"))
+        print(
+            f"{label}: {c['mean_deg']:+.4f} +- {c['error_deg']:.4f} deg from {len(c['hangs'])} hangs "
+            f"(scatter chi2 {c['chi2']:.1f} for {c['ndf']}, p = {p:.2f}"
+            + (f"; hangs scatter more than their errors: error scaled x{c['scale']:.2f})" if c["scale"] > 1 else ")")
+        )
         save(site_plots.combine_figure(c, label), out / f"combined_{key[6:-4]}.png")
-        save(site_plots.budget_figure(c["terms"], c["error_deg"], f"{label}, combined: error terms"),
-             out / f"budget_combined_{key[6:-4]}.png")
+        save(
+            site_plots.budget_figure(c["terms"], c["error_deg"], f"{label}, combined: error terms"),
+            out / f"budget_combined_{key[6:-4]}.png",
+        )
     _dump(res, out / "combined.json")
     print(f"wrote {out}")
 
@@ -189,7 +219,9 @@ def cmd_encoder(a):
     pts = faro.read_points(a.faro)
     sets = faro.settings_from_points(pts)
     with open(a.encoder, newline="") as fh:
-        enc = {r[0].strip(): float(r[1]) for r in csv.reader(fh) if r and not r[0].startswith("#") and r[0] != "setting"}
+        enc = {
+            r[0].strip(): float(r[1]) for r in csv.reader(fh) if r and not r[0].startswith("#") and r[0] != "setting"
+        }
     names = [k for k in sets if k in enc]
     skipped = [k for k in sets if k not in enc]
     rot = faro.grid_rotations({k: sets[k] for k in names}, {k: enc[k] for k in names})
@@ -199,16 +231,32 @@ def cmd_encoder(a):
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
     save(site_plots.encoder_figure(x, rot["angle_deg"], m, flagged=chk["flagged"]), out / "encoder_map.png")
-    _dump(dict(map=m, map_all_settings=m_all, flagged=flagged, flagged_heldout_deg=chk["flagged_heldout_deg"],
-               rotations=rot, settings=names, skipped=skipped), out / "encoder_map.json")
-    print(f"{len(names)} settings" + (f"; no encoder value for {', '.join(skipped)}: not used (add them to the CSV)"
-                                       if skipped else ""))
-    print(f"map: {m['order']} harmonics, {m['peak_to_peak_deg']:.4f} deg peak to peak; "
-          f"after it {m['heldout_rms_deg']:.4f} deg rms (held out)")
+    _dump(
+        dict(
+            map=m,
+            map_all_settings=m_all,
+            flagged=flagged,
+            flagged_heldout_deg=chk["flagged_heldout_deg"],
+            rotations=rot,
+            settings=names,
+            skipped=skipped,
+        ),
+        out / "encoder_map.json",
+    )
+    print(
+        f"{len(names)} settings"
+        + (f"; no encoder value for {', '.join(skipped)}: not used (add them to the CSV)" if skipped else "")
+    )
+    print(
+        f"map: {m['order']} harmonics, {m['peak_to_peak_deg']:.4f} deg peak to peak; "
+        f"after it {m['heldout_rms_deg']:.4f} deg rms (held out)"
+    )
     if flagged:
         off = ", ".join(f"{n} ({v:+.4f} deg)" for n, v in zip(flagged, chk["flagged_heldout_deg"]))
         print(f"  check these settings (far off the map; typo or bump?): {off}")
-        print(f"  with every setting kept: {m_all['order']} harmonics, {m_all['heldout_rms_deg']:.4f} deg rms (held out)")
+        print(
+            f"  with every setting kept: {m_all['order']} harmonics, {m_all['heldout_rms_deg']:.4f} deg rms (held out)"
+        )
     print(f"grid wobble (swing) up to {max(rot['swing_deg']):.4f} deg")
     print(f"wrote {out}")
 
@@ -228,7 +276,9 @@ def cmd_lens(a):
             if len(P) >= 20:
                 lines.append(P)
             else:
-                print(f"  {ph.name}: no {a.kind} found along ({x0:.0f}, {y0:.0f}) to ({x1:.0f}, {y1:.0f}): check the ends")
+                print(
+                    f"  {ph.name}: no {a.kind} found along ({x0:.0f}, {y0:.0f}) to ({x1:.0f}, {y1:.0f}): check the ends"
+                )
     if len(lines) < 2:
         raise SystemExit("need at least 2 lines found")
     r = fit_lens(lines, size, base.f_px, k2=a.k2, base=base)
@@ -236,15 +286,29 @@ def cmd_lens(a):
     cam.k1_err = max(abs(r["k1_err_abs"] / r["k1"]) if r["k1"] else 1.0, 0.05)
     cam.name = f"{base.name or 'camera'}; k from {r['n_lines']} straight lines"
     cam.to_json(a.output)
-    print(f"k1 = {r['k1']:.5f} +- {r['k1_err_abs']:.5f}" + (f", k2 = {r['k2']:.6f} +- {r['k2_err_abs']:.6f}" if a.k2 else "")
-          + f"  ({r['n_lines']} lines, {r['n_points']} points)")
-    print(f"line straightness: {r['rms_before_px']:.2f} px rms without the lens model, {r['rms_after_px']:.2f} px with it")
+    print(
+        f"k1 = {r['k1']:.5f} +- {r['k1_err_abs']:.5f}"
+        + (f", k2 = {r['k2']:.6f} +- {r['k2_err_abs']:.6f}" if a.k2 else "")
+        + f"  ({r['n_lines']} lines, {r['n_points']} points)"
+    )
+    print(
+        f"line straightness: {r['rms_before_px']:.2f} px rms without the lens model, {r['rms_after_px']:.2f} px with it"
+    )
     if r["n_dropped"]:
-        print(f"  {r['n_dropped']} stray points dropped (> 4 x robust rms from their line); with every point k1 = {r['k1_all']:.5f}")
+        print(
+            f"  {r['n_dropped']} stray points dropped (> 4 x robust rms from their line); "
+            f"with every point k1 = {r['k1_all']:.5f}"
+        )
     if r["rms_after_px"] > 0.5:
-        print("  [warn] the lines are not straight to 0.5 px even with the lens model: check what was found (other edges, glare, a bent edge)")
+        print(
+            "  [warn] the lines are not straight to 0.5 px even with the lens model: "
+            "check what was found (other edges, glare, a bent edge)"
+        )
     if r["reach"] < 0.6:
-        print("  [warn] the lines stay near the centre (reach {:.0%} of the half-diagonal): add lines near the edges".format(r["reach"]))
+        print(
+            "  [warn] the lines stay near the centre (reach {:.0%} of the half-diagonal): "
+            "add lines near the edges".format(r["reach"])
+        )
     print(f"wrote {a.output} (use it as --camera)")
 
 
@@ -256,7 +320,7 @@ def cmd_demo(a):
     print(f"wrote a synthetic burst to {out} (true answers in truth.json). Try:")
     print(f"  spectrotation string {out}/SYN_*.png --marks {out}/marks.json --camera {out}/camera.json -o {out}/hang1")
     print(f"  spectrotation wires {out}/faro.csv --photos {out}/hang1/results.json --string string_low string_high \\")
-    print("      --smrs grid1 grid2 grid3 grid4 --screen screen1 screen2 screen3 screen4 " f"-o {out}/hang1")
+    print(f"      --smrs grid1 grid2 grid3 grid4 --screen screen1 screen2 screen3 screen4 -o {out}/hang1")
     print(f"  (true: string vs wire normal {t['delta_deg']:+.4f}, wires vs gravity {t['wire_deg']:+.4f} deg)")
 
 
@@ -265,7 +329,9 @@ def register(sub):
     s.add_argument("photo")
     s.add_argument("-o", "--output", default="marks.json")
     s.set_defaults(func=cmd_mark)
-    s = sub.add_parser("check", help="quick look at one photo while setting up (spots, saturation, string offset, tilt)")
+    s = sub.add_parser(
+        "check", help="quick look at one photo while setting up (spots, saturation, string offset, tilt)"
+    )
     s.add_argument("photo")
     s.add_argument("--marks", required=True)
     s.add_argument("--camera", default="eos-rp-50mm")
@@ -275,7 +341,9 @@ def register(sub):
     s = sub.add_parser("string", help="one burst: the string's angle to the wire normal, with checks")
     s.add_argument("photos", nargs="+")
     s.add_argument("--marks", required=True, help="marks.json (from `spectrotation mark`, or written by hand)")
-    s.add_argument("--camera", default="eos-rp-50mm", help="preset (eos-rp-50mm, eos-rp-16mm), camera.json, or f_mm/pixel_um")
+    s.add_argument(
+        "--camera", default="eos-rp-50mm", help="preset (eos-rp-50mm, eos-rp-16mm), camera.json, or f_mm/pixel_um"
+    )
     s.add_argument("--laser", default="green", choices=["green", "red", "blue"])
     s.add_argument("-o", "--output", default="hang1")
     s.set_defaults(func=cmd_string)
@@ -283,7 +351,9 @@ def register(sub):
     s.add_argument("faro", help="FARO export (CAM2 text) or CSV name,x,y,z (mm, z up)")
     s.add_argument("--photos", required=True, help="results.json of `spectrotation string`")
     s.add_argument("--string", nargs=2, required=True, metavar=("LOW", "HIGH"), help="names of the string end points")
-    s.add_argument("--smrs", nargs="+", required=True, help="names of the grid SMRs (the first two: the reference pair)")
+    s.add_argument(
+        "--smrs", nargs="+", required=True, help="names of the grid SMRs (the first two: the reference pair)"
+    )
     s.add_argument("--screen", nargs="*", help="names of other points on the screen (at least one)")
     s.add_argument("--beam-spot", help="name of the FARO point at the beam spot on the grid (checks the hang)")
     s.add_argument("--point-err-mm", type=float, default=0.02, help="FARO point error per axis (mm)")
@@ -299,10 +369,19 @@ def register(sub):
     s.add_argument("--encoder", required=True, help="CSV setting,value_deg")
     s.add_argument("-o", "--output", default="encoder")
     s.set_defaults(func=cmd_encoder)
-    s = sub.add_parser("lens", help="lens distortion (k1) from lines that are straight in the world, e.g. for raw files")
+    s = sub.add_parser(
+        "lens", help="lens distortion (k1) from lines that are straight in the world, e.g. for raw files"
+    )
     s.add_argument("photos", nargs="+")
-    s.add_argument("--line", nargs=4, type=float, action="append", required=True, metavar=("X0", "Y0", "X1", "Y1"),
-                   help="ends of a straight line in the photo (px); repeat for each line, near the edges is best")
+    s.add_argument(
+        "--line",
+        nargs=4,
+        type=float,
+        action="append",
+        required=True,
+        metavar=("X0", "Y0", "X1", "Y1"),
+        help="ends of a straight line in the photo (px); repeat for each line, near the edges is best",
+    )
     s.add_argument("--kind", default="edge", choices=["edge", "dark"], help="light/dark edge, or a thin dark line")
     s.add_argument("--camera", default="50/5.76", help="start values (preset, camera.json or f_mm/pixel_um)")
     s.add_argument("--k2", action="store_true", help="also fit k2 (wide lenses, lines reaching the corners)")
