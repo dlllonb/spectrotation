@@ -64,6 +64,12 @@ def cmd_string(a):
     print()
     for lvl, msg in res["checks"]:
         print(f"  [{lvl:4s}] {msg}")
+    if "string_vs_wire_normal_deg" not in res:  # row only
+        print(f"\nrow only: wire normal at image angle {res['wire_normal_image_angle_deg']:+.4f} +- "
+              f"{res['error_deg']:.4f} deg (face-on view); psi {res['psi_deg']:.3f} +- {res['psi_err_deg']:.3f} deg")
+        _dump({k: v for k, v in res.items() if not k.startswith("_")}, out / "results.json")
+        print(f"wrote {out}")
+        return
     print(
         f"\nstring vs wire normal: {res['string_vs_wire_normal_deg']:+.4f} +- {res['error_deg']:.4f} deg "
         f"({len(res['photos'])} photos; + = counterclockwise as seen from the camera)"

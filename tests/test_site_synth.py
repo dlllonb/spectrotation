@@ -111,3 +111,15 @@ def test_combine_scales_up_when_hangs_scatter(tmp_path):
     assert c["scale"] == 1.0 and c["mean_deg"] == pytest.approx(0.300, abs=1e-6)
     c = combine(files)
     assert c["scale"] > 3 and c["error_deg"] > 0.005  # never averaged down: the scatter sets the error
+
+
+def test_row_only_burst(tmp_path):
+    from spectrotation import synth
+
+    truth = synth.make_burst(tmp_path, n_photos=3)
+    m = burst.Marks.load(tmp_path / "marks.json")
+    m.string = []
+    res, _ = burst.measure_burst(sorted(tmp_path.glob("SYN_*.png")), m, str(tmp_path / "camera.json"), log=lambda *a: None)
+    assert "string_vs_wire_normal_deg" not in res
+    assert res["psi_deg"] == pytest.approx(truth["psi_deg"], abs=0.01)
+    assert res["error_deg"] < 0.002

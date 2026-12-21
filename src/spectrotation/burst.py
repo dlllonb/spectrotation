@@ -63,9 +63,9 @@ def extract(paths, marks: Marks, camera: Camera, laser="green", log=print) -> li
         rw = measure_row(ph, marks.zero_order, marks.row_point, laser)
         # mask around each spot along the string: saturated spots have wide halos (the 12-17 values)
         spot_r = np.where(rw.sat[rw.good] > 0, 0.45, 0.32) * rw.spacing
-        tr = strings.trace(ph, marks.string[0], marks.string[1], rw.xy[rw.good], spot_r=spot_r)
+        tr = strings.trace(ph, marks.string[0], marks.string[1], rw.xy[rw.good], spot_r=spot_r) if marks.string else None
         pl = rectify.plane_from_rectangles(ph, camera, marks.rectangles, marks.rectangle_tolerance_deg) if marks.rectangles else None
-        n_str = {c: len(tr.ch[c]["t"]) for c in "RGB"}
+        n_str = {c: len(tr.ch[c]["t"]) for c in "RGB"} if tr is not None else "none (row only)"
         log(f"  {ph.name}: {int(rw.good.sum())} spots ({int((rw.sat > 0).sum())} saturated), string chunks {n_str}")
         out.append(PhotoData(ph.name, size, rw, tr, pl))
         del ph
@@ -259,6 +259,46 @@ def _checks(data, base, S, geo, planes):
     return out
 
 
+def analyse_row(data, camera) -> dict:
+    """A burst with no string (row only: the checklist's string-removed frames, or a row check): per photo the
+    wire-normal direction in the face-on view and the beam tilt psi, with the burst mean and its errors."""
+    planes = [d.plane for d in data if d.plane is not None]
+    normal = None
+    if planes:
+        normal = np.array([p.normal for p in planes]).mean(0)
+        normal /= np.linalg.norm(normal)
+    rows = _angles(data, [{} for _ in data], camera, normal)
+    fits = [r["fit"] for r in rows]
+    # wire normal direction: the row axis turned by the across slope b (face-on view, image x to the right, y down)
+    ang = np.array([np.degrees(np.arctan2(f.e[1], f.e[0]) + np.arctan(f.across[1])) for f in fits])
+    psi = np.array([f.psi_deg for f in fits])
+    n = len(fits)
+    speckle, sig_static = _static_texture(rows)
+    sem = float(ang.std(ddof=1) / np.sqrt(n)) if n > 1 else float("nan")
+    out = dict(
+        wire_normal_image_angle_deg=float(ang.mean()),
+        error_deg=float(np.hypot(sem, speckle)),
+        terms_deg=dict(photos=sem, speckle=speckle),
+        per_photo_deg=dict(zip([d.name for d in data], ang.tolist())),
+        psi_deg=float(psi.mean()),
+        psi_err_deg=float(psi.std(ddof=1) / np.sqrt(n)) if n > 1 else float("nan"),
+        camera_tilt_deg=list(planes[0].tilt_deg) if planes else None,
+        sign="image angle of the wire normal in the face-on view, from image x toward image y (y down); compare "
+             "only within one camera pose (e.g. with the string vs with it removed)",
+    )
+    chk = []
+    sat = np.mean([np.mean(d.row.sat[d.row.good] > 0) for d in data])
+    chk.append(("ok" if sat < 0.3 else "warn", f"{100 * sat:.0f} % of the spots saturated" + ("" if sat < 0.3 else ": lower the exposure")))
+    sd = float(ang.std(ddof=1)) if n > 1 else 0.0
+    chk.append(("ok" if sd < 0.003 else "warn", f"wire normal steady to {sd:.4f} deg between photos"))
+    chk.append(("ok", f"beam tilt psi {out['psi_deg']:.3f} +- {out['psi_err_deg']:.3f} deg"))
+    if not planes:
+        chk.append(("warn", "no square marked: directions are in the tilted camera view"))
+    out["checks"] = chk
+    out["_base"] = rows
+    return out
+
+
 def measure_burst(paths, marks, camera, laser="green", log=print) -> tuple[dict, list]:
     """Everything for one burst. Returns (result dict, extracted photo data)."""
     marks = marks if isinstance(marks, Marks) else Marks.load(marks)
@@ -266,7 +306,7 @@ def measure_burst(paths, marks, camera, laser="green", log=print) -> tuple[dict,
     paths = [Path(p) for p in paths]
     log(f"{len(paths)} photos")
     data = extract(paths, marks, camera, laser, log)
-    res = analyse(data, camera)
+    res = analyse(data, camera) if marks.string else analyse_row(data, camera)
     res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name)
     res["photos"] = [d.name for d in data]
     return res, data
