@@ -122,6 +122,10 @@ class Scene:
         return self.camera().distort(X[:, :2] / X[:, 2:3], self.size)
 
 
+SQUARE_SS = 8  # sub-samples per pixel side for the printed square (2 left an aliased staircase on edges near the
+# pixel rows that biased the face-on perspective by 0.5 deg of tilt; 12-21)
+
+
 def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3) -> np.ndarray:
     W, H = scene.size
     img = np.full((H, W, 3), 60.0) + rng.normal(0, 2.0, (H, W, 3))
@@ -135,14 +139,15 @@ def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3) -> np.ndarra
     centre = sc["square"].mean(0)
     a1 = _unit(sc["square"][3] - sc["square"][0])
     a2 = _unit(sc["square"][1] - sc["square"][0])
-    for dx in (-0.25, 0.25):
-        for dy in (-0.25, 0.25):
+    offs = (np.arange(SQUARE_SS) + 0.5) / SQUARE_SS - 0.5  # supersampling of the square's edges
+    for dx in offs:
+        for dy in offs:
             xn = cam.undistort(np.c_[xx.ravel() + dx, yy.ravel() + dy], scene.size)
             ray = np.c_[xn, np.ones(len(xn))] @ sc["Rc"]
             lam = ((centre - sc["cpos"]) @ sc["n_scr"]) / (ray @ sc["n_scr"])
             P = sc["cpos"] + lam[:, None] * ray
             u, v = (P - centre) @ a1, (P - centre) @ a2
-            acc += ((np.abs(u) < 150) & (np.abs(v) < 150)).reshape(xx.shape) * 0.25
+            acc += ((np.abs(u) < 150) & (np.abs(v) < 150)).reshape(xx.shape) / SQUARE_SS**2
     paper = (np.abs(xx - xx.mean()) < (x1 - x0) / 2 - 2) & (np.abs(yy - yy.mean()) < (y1 - y0) / 2 - 2)
     img[y0:y1, x0:x1] = np.where(paper[..., None], 200.0 - 185.0 * acc[..., None], img[y0:y1, x0:x1])
     # string: a dark thread (distance to its projected polyline)
