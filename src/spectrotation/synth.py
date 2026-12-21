@@ -135,19 +135,34 @@ def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3) -> np.ndarra
     x0, y0 = np.floor(sqp.min(0) - 40).astype(int)
     x1, y1 = np.ceil(sqp.max(0) + 40).astype(int)
     yy, xx = np.mgrid[y0:y1, x0:x1]
-    acc = np.zeros(xx.shape)
     centre = sc["square"].mean(0)
     a1 = _unit(sc["square"][3] - sc["square"][0])
     a2 = _unit(sc["square"][1] - sc["square"][0])
-    offs = (np.arange(SQUARE_SS) + 0.5) / SQUARE_SS - 0.5  # supersampling of the square's edges
+
+    def uv(px, py):
+        xn = cam.undistort(np.c_[px, py], scene.size)
+        ray = np.c_[xn, np.ones(len(xn))] @ sc["Rc"]
+        lam = ((centre - sc["cpos"]) @ sc["n_scr"]) / (ray @ sc["n_scr"])
+        P = sc["cpos"] + lam[:, None] * ray
+        return (P - centre) @ a1, (P - centre) @ a2
+
+    # pixel centres first; only pixels within ~2 px of an edge are supersampled (SQUARE_SS^2 samples)
+    u, v = uv(xx.ravel(), yy.ravel())
+    acc = ((np.abs(u) < 150) & (np.abs(v) < 150)).astype(float)
+    U, V = u.reshape(xx.shape), v.reshape(xx.shape)
+    mm_px = float(np.median(np.hypot(np.diff(U, axis=1)[:-1], np.diff(V, axis=1)[:-1])))  # screen mm per pixel
+    near = ((np.abs(np.abs(u) - 150) < 2 * mm_px) & (np.abs(v) < 150 + 2 * mm_px)) | (
+        (np.abs(np.abs(v) - 150) < 2 * mm_px) & (np.abs(u) < 150 + 2 * mm_px)
+    )
+    idx = np.flatnonzero(near)
+    offs = (np.arange(SQUARE_SS) + 0.5) / SQUARE_SS - 0.5
+    sub = np.zeros(len(idx))
     for dx in offs:
         for dy in offs:
-            xn = cam.undistort(np.c_[xx.ravel() + dx, yy.ravel() + dy], scene.size)
-            ray = np.c_[xn, np.ones(len(xn))] @ sc["Rc"]
-            lam = ((centre - sc["cpos"]) @ sc["n_scr"]) / (ray @ sc["n_scr"])
-            P = sc["cpos"] + lam[:, None] * ray
-            u, v = (P - centre) @ a1, (P - centre) @ a2
-            acc += ((np.abs(u) < 150) & (np.abs(v) < 150)).reshape(xx.shape) / SQUARE_SS**2
+            uu, vv = uv(xx.ravel()[idx] + dx, yy.ravel()[idx] + dy)
+            sub += ((np.abs(uu) < 150) & (np.abs(vv) < 150)) / SQUARE_SS**2
+    acc[idx] = sub
+    acc = acc.reshape(xx.shape)
     paper = (np.abs(xx - xx.mean()) < (x1 - x0) / 2 - 2) & (np.abs(yy - yy.mean()) < (y1 - y0) / 2 - 2)
     img[y0:y1, x0:x1] = np.where(paper[..., None], 200.0 - 185.0 * acc[..., None], img[y0:y1, x0:x1])
     # string: a dark thread (distance to its projected polyline)
