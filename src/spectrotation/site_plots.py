@@ -86,7 +86,7 @@ def budget_figure(terms: dict, total: float, title: str, target: float | None = 
     return fig
 
 
-def encoder_figure(enc, faro_deg, m):
+def encoder_figure(enc, faro_deg, m, flagged=()):
     """FARO minus encoder with the map (top) and what is left after it (bottom)."""
     import matplotlib.pyplot as plt
 
@@ -98,10 +98,21 @@ def encoder_figure(enc, faro_deg, m):
         ax.plot(m["curve_x"], m["curve_deg"], "-", color="#9a9a9a", lw=2)
         ax.plot(x, y, "o", ms=3.5, color=INK)
         ax.set_ylabel("FARO minus encoder (deg)")
-        r = np.asarray(m["residual_deg"])
         h = m["heldout_rms_deg"]
         bx.axhspan(-h, h, color="#e6e6e6", lw=0)
-        bx.plot(x, r, "o", ms=3.5, color=INK)
+        keep = np.ones(len(x), bool)
+        keep[list(flagged)] = False
+        from . import faro
+
+        r = y - (faro._design(x, m["order"]) @ np.asarray(m["coef"]))
+        r = r - np.median(r[keep])
+        bx.plot(x[keep], r[keep], "o", ms=3.5, color=INK)
+        if len(flagged):
+            for a_ in (ax, bx):
+                yy = y if a_ is ax else r
+                a_.plot(x[~keep], yy[~keep], "o", ms=5, mfc="none", mec="#c23b22", mew=1.2)
+            bx.text(0.01, 0.95, "red: far off the map, not used (check them)", transform=bx.transAxes, va="top",
+                    fontsize=9, color="#c23b22")
         bx.set_ylabel("after the map (deg)")
         bx.set_xlabel("encoder (deg)")
         bx.set_xticks(range(0, 361, 90))

@@ -264,3 +264,20 @@ def apply_map(m: dict, encoder_deg) -> np.ndarray:
     """Encoder reading -> corrected angle (deg), up to the constant offset."""
     x = np.asarray(encoder_deg, float)
     return x + _design(np.atleast_1d(x), m["order"]) @ np.asarray(m["coef"])
+
+
+def encoder_map_checked(encoder_deg, faro_deg, max_order=10, flag_at=5.0) -> dict:
+    """The encoder map with every setting, and again without the settings whose held-out residual is beyond
+    `flag_at` x the robust held-out rms (a typo in a written encoder value, a bumped stage). Both are returned and
+    reported (no silent exclusion); 'map' is the one without the flagged settings, 'map_all' keeps them all."""
+    x = np.asarray(encoder_deg, float)
+    f = np.asarray(faro_deg, float)
+    m_all = encoder_map(x, f, max_order)
+    A = _design(x, m_all["order"])
+    H = A @ np.linalg.pinv(A)
+    r = np.asarray(m_all["residual_deg"]) / (1 - np.diag(H))  # held-out residuals
+    robust = max(1.4826 * np.median(np.abs(r - np.median(r))), 1e-4)  # floor: 0.1 mdeg, below any real map
+    bad = np.abs(r - np.median(r)) > flag_at * robust
+    m = encoder_map(x[~bad], f[~bad], max_order) if bad.any() else m_all
+    return dict(map=m, map_all=m_all, flagged=np.flatnonzero(bad).tolist(),
+                flagged_heldout_deg=r[bad].tolist(), robust_heldout_rms_deg=float(robust))

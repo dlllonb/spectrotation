@@ -55,6 +55,13 @@ def test_encoder_map_recovers_harmonics():
     m = faro.encoder_map(enc, enc + true + rng.normal(0, 0.002, len(enc)))
     assert m["order"] == 2
     assert m["heldout_rms_deg"] == pytest.approx(0.002, rel=0.3)
+    # one mistyped encoder value is flagged; both maps are reported
+    f = enc + true + rng.normal(0, 0.002, len(enc))
+    f[20] += 0.05
+    c = faro.encoder_map_checked(enc, f)
+    assert c["flagged"] == [20]
+    assert c["map"]["heldout_rms_deg"] < 0.003 < c["map_all"]["heldout_rms_deg"]
+    assert faro.encoder_map_checked(enc, enc + true)["flagged"] == []
 
 
 def test_grid_rotations_from_smrs():

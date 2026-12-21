@@ -118,14 +118,22 @@ def cmd_encoder(a):
     skipped = [k for k in sets if k not in enc]
     rot = faro.grid_rotations({k: sets[k] for k in names}, {k: enc[k] for k in names})
     x = np.array([enc[k] for k in names])
-    m = faro.encoder_map(x, rot["angle_deg"])
+    chk = faro.encoder_map_checked(x, rot["angle_deg"])
+    m, m_all, flagged = chk["map"], chk["map_all"], [names[i] for i in chk["flagged"]]
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
-    save(site_plots.encoder_figure(x, rot["angle_deg"], m), out / "encoder_map.png")
-    _dump(dict(map=m, rotations=rot, skipped=skipped), out / "encoder_map.json")
-    print(f"{len(names)} settings ({len(skipped)} without an encoder value skipped); map: {m['order']} harmonics, "
-          f"{m['peak_to_peak_deg']:.4f} deg peak to peak; after it {m['heldout_rms_deg']:.4f} deg rms (held out)")
-    print(f"grid swing (wobble) up to {max(rot['swing_deg']):.4f} deg; axis {rot['axis_vs_vertical_deg']:.2f} deg from vertical")
+    save(site_plots.encoder_figure(x, rot["angle_deg"], m, flagged=chk["flagged"]), out / "encoder_map.png")
+    _dump(dict(map=m, map_all_settings=m_all, flagged=flagged, flagged_heldout_deg=chk["flagged_heldout_deg"],
+               rotations=rot, settings=names, skipped=skipped), out / "encoder_map.json")
+    print(f"{len(names)} settings" + (f"; no encoder value for {', '.join(skipped)}: not used (add them to the CSV)"
+                                       if skipped else ""))
+    print(f"map: {m['order']} harmonics, {m['peak_to_peak_deg']:.4f} deg peak to peak; "
+          f"after it {m['heldout_rms_deg']:.4f} deg rms (held out)")
+    if flagged:
+        off = ", ".join(f"{n} ({v:+.4f} deg)" for n, v in zip(flagged, chk["flagged_heldout_deg"]))
+        print(f"  check these settings (far off the map; typo or bump?): {off}")
+        print(f"  with every setting kept: {m_all['order']} harmonics, {m_all['heldout_rms_deg']:.4f} deg rms (held out)")
+    print(f"grid wobble (swing) up to {max(rot['swing_deg']):.4f} deg")
     print(f"wrote {out}")
 
 
