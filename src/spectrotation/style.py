@@ -1,4 +1,4 @@
-"""Shared figure style for every standard plot (agreed in docs/plots.md)."""
+"""Shared figure style for every standard plot (agreed in docs/earlier_plots.md)."""
 
 import matplotlib
 

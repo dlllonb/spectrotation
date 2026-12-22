@@ -200,11 +200,26 @@ def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=No
     return rows
 
 
+def _used(rows):
+    """The photos whose string was traced, and the colour channels traced in all of them. A photo where the string
+    was not found (someone in front, the tracer lost it) is left out and reported, not allowed to spoil the burst."""
+    idx = [i for i, r in enumerate(rows) if r["ch"]]
+    if not idx:
+        raise RuntimeError("the string was not traced in any photo")
+    chans = [c for c in "RGB" if all(c in rows[i]["ch"] for i in idx)]
+    if not chans:  # keep the photos with the most common channel
+        best = max("RGB", key=lambda c: sum(c in rows[i]["ch"] for i in idx))
+        idx = [i for i in idx if best in rows[i]["ch"]]
+        chans = [c for c in "RGB" if all(c in rows[i]["ch"] for i in idx)]
+    return idx, chans
+
+
 def _summary(rows, key="vs_wire_normal"):
-    chans = [c for c in "RGB" if all(c in r["ch"] for r in rows)]
-    M = np.array([[r["ch"][c][key] for c in chans] for r in rows])
+    idx, chans = _used(rows)
+    M = np.array([[rows[i]["ch"][c][key] for c in chans] for i in idx])
     per_photo = M.mean(1)
     return dict(
+        used=idx,
         value=float(per_photo.mean()),
         per_photo=per_photo.tolist(),
         channels=dict(zip(chans, M.mean(0).tolist())),
@@ -268,6 +283,17 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None)
         gated = [{"G": np.asarray(clicked, float)} for _ in sfr]
     else:
         gated = strings.gate([d.trace for d in sfr], gate_px)
+        if not any(k in g for g in gated for k in "RGB"):
+            nsat = np.mean([np.mean(d.row.sat[d.row.good] > 0) for d in data if d.row is not None])
+            raise RuntimeError(
+                "the string was not found in any photo"
+                + (
+                    f": {100 * nsat:.0f} % of the spots are saturated, and their masks hide the string; lower the "
+                    "exposure (or hang the string further from the row)"
+                    if nsat > 0.8
+                    else ": is it lit and in focus, and are the marked string points on it? (`check` shows it)"
+                )
+            )
     planes = planes or [d.plane for d in sfr if d.plane is not None]
     if planes:
         N = np.array([p.normal for p in planes])
@@ -357,7 +383,7 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None)
         psi_sd=float(np.std([f.psi_deg for f in fits], ddof=1)) if len(fits) > 1 else 0.0,
         along_rms_px=float(np.mean([f.rms_along for f in fits])),
         across_rms_px=float(np.mean([f.rms_across for f in fits])),
-        string_offset_px=float(np.mean([np.mean([r["ch"][c]["offset_px"] for c in r["ch"]]) for r in base])),
+        string_offset_px=float(np.mean([np.mean([r["ch"][c]["offset_px"] for c in r["ch"]]) for r in base if r["ch"]])),
         static_px=sig_static,
         camera_tilt_deg=list(planes[0].tilt_deg) if planes else None,
         q=float(np.mean([f.params[4] for f in fits])),
@@ -374,6 +400,14 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None)
                     f"string error from only {len(lit)} lit frames (its scatter is poorly known): take 5 or more",
                 )
             )
+    unknown = [k for k, v in terms.items() if not np.isfinite(v)]
+    if unknown:
+        checks.append(
+            (
+                "bad",
+                f"error incomplete: {', '.join(unknown)} unknown, so the error ({tot:.4f} deg) leaves them out",
+            )
+        )
     for name, v in variants.items():
         dv = v - S["value"]
         checks.append(
@@ -391,8 +425,11 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None)
     return dict(
         string_vs_wire_normal_deg=S["value"],
         error_deg=tot,
+        error_unknown_terms=unknown,
         terms_deg=terms,
-        per_photo_deg=(dict(zip([d.name for d in data], S["per_photo"])) if split is None else split["per_lit_photo"]),
+        per_photo_deg=(
+            dict(zip([data[i].name for i in S["used"]], S["per_photo"])) if split is None else split["per_lit_photo"]
+        ),
         channels_deg=S["channels"],
         vs_same_span_chord_deg=chord["value"],
         geometry=geo,
@@ -448,6 +485,15 @@ def _checks(data, base, S, geo, planes):
         "bad": ": on the spots; hang it about 20 px beside them",
     }[lvl]
     out.append((lvl, f"string {off:.0f} px from the row{msg}"))
+    n_used, n_all = len(S["used"]), len(base)
+    if n_used < n_all:
+        out.append(
+            (
+                "warn" if n_used >= 3 else "bad",
+                f"string traced in {n_used} of {n_all} photos (the others are left out)"
+                + ("" if n_used >= 3 else ": too few to measure the photo scatter; retake, or see the check picture"),
+            )
+        )
     if len(data) > 1:
         ang = [np.degrees(np.arctan2(d.row.direction[1], d.row.direction[0])) for d in data]
         sd = float(np.std(ang, ddof=1))
@@ -458,9 +504,10 @@ def _checks(data, base, S, geo, planes):
                 + ("" if sd < 0.003 else ": did the camera or laser move?"),
             )
         )
-        out.append(
-            ("ok" if S["photo_sd"] < 0.01 else "warn", f"string angle scatter {S['photo_sd']:.4f} deg per photo")
-        )
+        if np.isfinite(S["photo_sd"]):
+            out.append(
+                ("ok" if S["photo_sd"] < 0.01 else "warn", f"string angle scatter {S['photo_sd']:.4f} deg per photo")
+            )
     if planes:
         t = max(abs(v) for v in planes[0].tilt_deg)
         out.append(

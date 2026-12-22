@@ -123,11 +123,15 @@ def cmd_wires(a):
     if len(screen) < 3:
         raise SystemExit("the screen plane needs at least one --screen point besides the string ends")
     smr = [pts[n].xyz for n in a.smrs]
+    if ph.get("error_unknown_terms"):
+        print(f"  [bad ] the photos' error leaves out unknown terms: {', '.join(ph['error_unknown_terms'])}")
     w = faro.wires_with_errors(ends, screen, smr, ph["string_vs_wire_normal_deg"], ph["error_deg"], a.point_err_mm)
     tilt = faro.string_vs_vertical(ends[0], ends[1])
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
-    summary = dict(wires=w, string=tilt, photos=a.photos, faro=str(a.faro))
+    summary = dict(
+        wires=w, string=tilt, photos=a.photos, faro=Path(a.faro).name, string_ends_mm=[list(e) for e in ends]
+    )
     for key, label, est0 in (
         ("theta_gravity_deg", "Wires vs gravity", ESTIMATES_GRAVITY),
         ("theta_smr_deg", "Wires vs SMRs", ESTIMATES_SMR),
@@ -163,23 +167,51 @@ def cmd_wires(a):
 
 
 def combine(files, key="theta_gravity_deg"):
-    """Several hangings (and cameras) of the string: the weighted mean of `key` from each wires.json, the scatter
-    test, and the total error. Per hang, the photo and FARO-point errors are independent; the site-plan estimates are
-    common to all hangs and are added once, at the end. When the hangs scatter more than their errors (chi2/ndf > 1)
-    the error of the mean is scaled up by sqrt(chi2/ndf), never down."""
+    """Several hangings (and cameras) of the string: one value, the scatter tests, and the total error.
+
+    Files that share the FARO string end points (two cameras on one hang) are one hang: their photo values are
+    averaged first, their FARO-point error is counted once, and the cameras are compared with each other on their
+    photo errors alone (the camera test). The hangs are then averaged with photo and FARO-point errors, which are
+    independent from hang to hang; the site-plan estimates are common to all hangs and are added once, at the end.
+    When the hangs (or the cameras) scatter more than their errors (chi2/ndf > 1), the error of the mean is scaled up
+    by sqrt(chi2/ndf), never down."""
     rows = []
     for f in files:
         w = json.load(open(f))
         e = w["wires"]["errors_deg"][key]
-        rows.append((str(f), w["wires"][key], float(np.hypot(e["photos"], e["faro_points"]))))
-    v = np.array([r[1] for r in rows])
-    e = np.array([r[2] for r in rows])
+        ends = w.get("string_ends_mm")
+        hang = json.dumps(np.round(np.asarray(ends, float), 3).tolist()) if ends is not None else str(f)
+        rows.append(dict(file=str(f), hang=hang, value=w["wires"][key], photos=e["photos"], faro=e["faro_points"]))
+    hangs, cam_chi2, cam_ndf = [], 0.0, 0
+    for h in dict.fromkeys(r["hang"] for r in rows):
+        g = [r for r in rows if r["hang"] == h]
+        wp = np.array([1 / r["photos"] ** 2 for r in g])
+        vals = np.array([r["value"] for r in g])
+        m = float(np.sum(wp * vals) / wp.sum())
+        cam_chi2 += float(np.sum(wp * (vals - m) ** 2))
+        cam_ndf += len(g) - 1
+        ph = float(1 / np.sqrt(wp.sum()))
+        fa = float(np.mean([r["faro"] for r in g]))  # the same FARO points: fully correlated
+        hangs.append(
+            dict(
+                files=[r["file"] for r in g],
+                value_deg=m,
+                error_deg=float(np.hypot(ph, fa)),
+                photos_deg=ph,
+                faro_points_deg=fa,
+                cameras=len(g),
+            )
+        )
+    v = np.array([h["value_deg"] for h in hangs])
+    e = np.array([h["error_deg"] for h in hangs])
     wt = 1 / e**2
     mean = float(np.sum(wt * v) / wt.sum())
     err_stat = float(1 / np.sqrt(wt.sum()))
     ndf = len(v) - 1
     chi2 = float(np.sum(wt * (v - mean) ** 2))
     scale = float(np.sqrt(max(chi2 / ndf, 1.0))) if ndf > 0 else 1.0
+    cam_scale = float(np.sqrt(max(cam_chi2 / cam_ndf, 1.0))) if cam_ndf > 0 else 1.0
+    scale = max(scale, cam_scale)
     bud = json.load(open(files[0]))[key.replace("_deg", "_budget")]["terms"]
     common = {k: v_ for k, v_ in bud.items() if "(estimate)" in k}
     terms = {f"hangs ({len(v)}, scatter-checked)": err_stat * scale} | common
@@ -192,7 +224,18 @@ def combine(files, key="theta_gravity_deg"):
         scale=scale,
         chi2=chi2,
         ndf=ndf,
-        hangs=[dict(file=r[0], value_deg=r[1], error_deg=r[2]) for r in rows],
+        camera_chi2=cam_chi2,
+        camera_ndf=cam_ndf,
+        hangs=[
+            dict(
+                files=h["files"],
+                label=" + ".join(Path(f).parent.name or Path(f).stem for f in h["files"]),
+                value_deg=h["value_deg"],
+                error_deg=h["error_deg"],
+                cameras=h["cameras"],
+            )
+            for h in hangs
+        ],
         terms=terms,
     )
 
@@ -213,6 +256,12 @@ def cmd_combine(a):
             f"(scatter chi2 {c['chi2']:.1f} for {c['ndf']}, p = {p:.2f}"
             + (f"; hangs scatter more than their errors: error scaled x{c['scale']:.2f})" if c["scale"] > 1 else ")")
         )
+        if c["camera_ndf"]:
+            pc = 1 - __import__("scipy.stats", fromlist=["chi2"]).chi2.cdf(c["camera_chi2"], c["camera_ndf"])
+            print(
+                f"  cameras on the same hang: chi2 {c['camera_chi2']:.1f} for {c['camera_ndf']} "
+                f"(photo errors only), p = {pc:.2f}"
+            )
         save(site_plots.combine_figure(c, label), out / f"combined_{key[6:-4]}.png")
         save(
             site_plots.budget_figure(c["terms"], c["error_deg"], f"{label}, combined: error terms"),
@@ -350,15 +399,15 @@ def register(sub):
     s.add_argument("photo", help="a photo of the burst (with --lit: a dark frame, for the zero order and the row)")
     s.add_argument("--lit", help="split burst: a lit frame, for the string and the square")
     s.add_argument("--string-points", action="store_true", help="fallback: click points along the string (no tracing)")
-    s.add_argument("-o", "--output", default="marks.json")
+    s.add_argument("-o", "--output", default="marks.json", help="where to write the marks (default marks.json)")
     s.set_defaults(func=cmd_mark)
     s = sub.add_parser(
         "check", help="quick look at one photo while setting up (spots, saturation, string offset, tilt)"
     )
-    s.add_argument("photo")
-    s.add_argument("--marks", required=True)
-    s.add_argument("--camera", default="eos-rp-50mm")
-    s.add_argument("--laser", default="green", choices=["green", "red", "blue"])
+    s.add_argument("photo", help="one photo from the camera's pose")
+    s.add_argument("--marks", required=True, help="marks.json (from `spectrotation mark`)")
+    s.add_argument("--camera", default="eos-rp-50mm", help="preset (eos-rp-50mm, eos-rp-16mm) or camera.json")
+    s.add_argument("--laser", default="green", choices=["green", "red", "blue"], help="laser colour (default green)")
     s.add_argument("-o", "--output", default="check.png", help="picture of what was found")
     s.set_defaults(func=cmd_check)
     s = sub.add_parser("string", help="one burst: the string's angle to the wire normal, with checks")
@@ -386,8 +435,8 @@ def register(sub):
     s.add_argument(
         "--camera", default="eos-rp-50mm", help="preset (eos-rp-50mm, eos-rp-16mm), camera.json, or f_mm/pixel_um"
     )
-    s.add_argument("--laser", default="green", choices=["green", "red", "blue"])
-    s.add_argument("-o", "--output", default="hang1")
+    s.add_argument("--laser", default="green", choices=["green", "red", "blue"], help="laser colour (default green)")
+    s.add_argument("-o", "--output", default="hang1", help="output folder (default hang1)")
     s.set_defaults(func=cmd_string)
     s = sub.add_parser("wires", help="with the FARO points: wires vs gravity and vs the SMRs")
     s.add_argument("faro", help="FARO export (CAM2 text) or CSV name,x,y,z (mm, z up)")
@@ -400,21 +449,21 @@ def register(sub):
     s.add_argument("--beam-spot", help="name of the FARO point at the beam spot on the grid (checks the hang)")
     s.add_argument("--point-err-mm", type=float, default=0.02, help="FARO point error per axis (mm)")
     s.add_argument("--estimates", help="JSON {term: deg} to replace the site-plan estimates")
-    s.add_argument("-o", "--output", default="hang1")
+    s.add_argument("-o", "--output", default="hang1", help="output folder (default hang1)")
     s.set_defaults(func=cmd_wires)
     s = sub.add_parser("combine", help="several hangings / cameras: one number, the scatter test, the total error")
     s.add_argument("files", nargs="+", help="wires.json of each hang (from `spectrotation wires`)")
-    s.add_argument("-o", "--output", default="combined")
+    s.add_argument("-o", "--output", default="combined", help="output folder (default combined)")
     s.set_defaults(func=cmd_combine)
     s = sub.add_parser("encoder", help="grid rotation per setting from the SMRs, and the encoder map")
     s.add_argument("faro", help="FARO export with points named <setting>_grid<k>")
-    s.add_argument("--encoder", required=True, help="CSV setting,value_deg")
-    s.add_argument("-o", "--output", default="encoder")
+    s.add_argument("--encoder", required=True, help="CSV with columns setting, encoder reading (deg)")
+    s.add_argument("-o", "--output", default="encoder", help="output folder (default encoder)")
     s.set_defaults(func=cmd_encoder)
     s = sub.add_parser(
         "lens", help="lens distortion (k1) from lines that are straight in the world, e.g. for raw files"
     )
-    s.add_argument("photos", nargs="+")
+    s.add_argument("photos", nargs="+", help="photos with the lines (all from the same camera and lens setting)")
     s.add_argument(
         "--line",
         nargs=4,
@@ -433,9 +482,9 @@ def register(sub):
     )
     s.add_argument("--camera", default="50/5.76", help="start values (preset, camera.json or f_mm/pixel_um)")
     s.add_argument("--k2", action="store_true", help="also fit k2 (wide lenses, lines reaching the corners)")
-    s.add_argument("-o", "--output", default="camera.json")
+    s.add_argument("-o", "--output", default="camera.json", help="the camera file to write (default camera.json)")
     s.set_defaults(func=cmd_lens)
     s = sub.add_parser("demo", help="write a synthetic burst with a known answer, to try the commands")
-    s.add_argument("-n", type=int, default=5)
-    s.add_argument("-o", "--output", default="demo")
+    s.add_argument("-n", type=int, default=5, help="number of photos (default 5)")
+    s.add_argument("-o", "--output", default="demo", help="output folder (default demo)")
     s.set_defaults(func=cmd_demo)

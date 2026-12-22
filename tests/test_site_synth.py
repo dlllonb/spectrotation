@@ -120,6 +120,33 @@ def test_combine_scales_up_when_hangs_scatter(tmp_path):
     assert c["scale"] > 3 and c["error_deg"] > 0.005  # never averaged down: the scatter sets the error
 
 
+def test_combine_two_cameras_share_the_faro_error(tmp_path):
+    """Two cameras on one hang share the FARO string: one FARO error, and the cameras are tested on photo errors."""
+    from spectrotation.site_cli import combine
+
+    def put(name, v, ends):
+        w = dict(
+            wires=dict(theta_gravity_deg=v, errors_deg=dict(theta_gravity_deg=dict(photos=0.001, faro_points=0.002))),
+            theta_gravity_budget=dict(terms={}),
+            string_ends_mm=ends,
+        )
+        f = tmp_path / name
+        f.write_text(json.dumps(w))
+        return f
+
+    a = [[0, 0, 0], [4000, 0, 10]]
+    b = [[0, 5, 0], [4000, 5, 12]]
+    c = combine([put("a1.json", 0.300, a), put("a2.json", 0.301, a), put("b1.json", 0.302, b)])
+    assert [h["cameras"] for h in c["hangs"]] == [2, 1]
+    # hang a: photos 0.001/sqrt 2, FARO 0.002 once (not 0.002/sqrt 2)
+    ea = np.hypot(0.001 / np.sqrt(2), 0.002)
+    eb = np.hypot(0.001, 0.002)
+    assert c["stat_deg"] == pytest.approx(1 / np.sqrt(1 / ea**2 + 1 / eb**2), rel=1e-9)
+    assert c["camera_ndf"] == 1 and c["camera_chi2"] == pytest.approx(0.0005**2 * 2 / 0.001**2, rel=1e-6)
+    far = combine([put("a1.json", 0.300, a), put("a2.json", 0.310, a)])  # the cameras disagree by 7 sigma
+    assert far["scale"] > 5
+
+
 def test_row_only_burst(tmp_path):
     from spectrotation import synth
 
@@ -198,6 +225,25 @@ def test_square_from_other_frames(tmp_path):
     assert res2["square_photos"] == [p.name for p in ph[:2]]
     assert res2["string_vs_wire_normal_deg"] == pytest.approx(res["string_vs_wire_normal_deg"], abs=3e-4)
     assert res2["string_vs_wire_normal_deg"] == pytest.approx(truth["delta_deg"], abs=0.003)
+
+
+def test_all_spots_saturated_never_nan(tmp_path):
+    """Every spot saturated: their masks may hide the string. The result is either right or a plain error naming
+    the saturation, never a silent nan (the stress sweep found nan at 8x brightness)."""
+    from dataclasses import replace
+
+    for seed in (9, 11):
+        out = tmp_path / str(seed)
+        truth = synth.make_burst(out, n_photos=5, seed=seed, scene=replace(synth.Scene(), spot_gain=8.0))
+        try:
+            res, _ = burst.measure_burst(
+                [out / p for p in truth["photos"]], out / "marks.json", out / "camera.json", log=lambda *a: None
+            )
+        except RuntimeError as e:
+            assert "saturated" in str(e)
+            continue
+        assert np.isfinite(res["string_vs_wire_normal_deg"]) and np.isfinite(res["error_deg"])
+        assert abs(res["string_vs_wire_normal_deg"] - truth["delta_deg"]) < 3 * res["error_deg"]
 
 
 def test_string_clicked_by_hand(site):

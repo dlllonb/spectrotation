@@ -12,4 +12,4 @@ dependencies:
   - pip
   - pip:
       - opencv-contrib-python
-      - -e .[test]
+      - -e .[test,raw]

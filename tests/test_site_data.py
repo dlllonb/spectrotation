@@ -1,8 +1,9 @@
 """On the 12-17 high-bay photos (skipped unless SPECTROTATION_DATA_1217 points at the folder holding cam50mm/).
 
 Regression values come from this package on the same photos. They agree with the frozen 12-17 analysis:
-50b string vs wire normal +0.0158 deg (frozen +0.0158), 50c beam tilt psi 0.079 +- 0.026 deg (frozen 0.072 +- 0.027).
-"""
+50b string vs wire normal +0.0158 +- 0.0022 deg (frozen: 0.0162 +- 0.0038, signed there as string minus row, with
+screen-curvature and view-angle terms the package leaves to the site budget); 50c beam tilt psi 0.079 +- 0.026 deg
+(frozen 0.072 +- 0.027)."""
 
 import os
 from pathlib import Path

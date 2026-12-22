@@ -50,6 +50,8 @@ class Scene:
     k1: float = 0.04
     size: tuple = (2400, 3600)  # (width, height); portrait, the row runs up and down
     orders: int = 30
+    square_mm: float = 300.0  # side of the printed square
+    spot_gain: float = 1.0  # spot brightness (2 and up: more spots saturate)
     grid_centre: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, 1200.0]))
 
     def build(self):
@@ -86,7 +88,9 @@ class Scene:
         string = np.array([mid - L * u_s, mid + L * u_s])
         sq_c = zero - 300.0 * across + 600 * u_wn
         a1, a2 = u_wn, _unit(np.cross(n_scr, u_wn))
-        square = np.array([sq_c + 150 * (sa * a2 + sb * a1) for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        square = np.array(
+            [sq_c + 0.5 * self.square_mm * (sa * a2 + sb * a1) for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        )
         # camera: in front of the screen, turned off square
         look = -n_scr
         R_off = _rot(UP, self.camera_off_deg[0]) @ _rot(_unit(np.cross(look, UP)), self.camera_off_deg[1])
@@ -154,11 +158,12 @@ def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3, mode="both")
 
     # pixel centres first; only pixels within ~2 px of an edge are supersampled (SQUARE_SS^2 samples)
     u, v = uv(xx.ravel(), yy.ravel())
-    acc = ((np.abs(u) < 150) & (np.abs(v) < 150)).astype(float)
+    hs = 0.5 * scene.square_mm
+    acc = ((np.abs(u) < hs) & (np.abs(v) < hs)).astype(float)
     U, V = u.reshape(xx.shape), v.reshape(xx.shape)
     mm_px = float(np.median(np.hypot(np.diff(U, axis=1)[:-1], np.diff(V, axis=1)[:-1])))  # screen mm per pixel
-    near = ((np.abs(np.abs(u) - 150) < 2 * mm_px) & (np.abs(v) < 150 + 2 * mm_px)) | (
-        (np.abs(np.abs(v) - 150) < 2 * mm_px) & (np.abs(u) < 150 + 2 * mm_px)
+    near = ((np.abs(np.abs(u) - hs) < 2 * mm_px) & (np.abs(v) < hs + 2 * mm_px)) | (
+        (np.abs(np.abs(v) - hs) < 2 * mm_px) & (np.abs(u) < hs + 2 * mm_px)
     )
     idx = np.flatnonzero(near)
     offs = (np.arange(SQUARE_SS) + 0.5) / SQUARE_SS - 0.5
@@ -166,7 +171,7 @@ def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3, mode="both")
     for dx in offs:
         for dy in offs:
             uu, vv = uv(xx.ravel()[idx] + dx, yy.ravel()[idx] + dy)
-            sub += ((np.abs(uu) < 150) & (np.abs(vv) < 150)) / SQUARE_SS**2
+            sub += ((np.abs(uu) < hs) & (np.abs(vv) < hs)) / SQUARE_SS**2
     acc[idx] = sub
     acc = acc.reshape(xx.shape)
     paper = (np.abs(xx - xx.mean()) < (x1 - x0) / 2 - 2) & (np.abs(yy - yy.mean()) < (y1 - y0) / 2 - 2)
@@ -200,7 +205,7 @@ def _spots_into(img, scene, sc, spot_sigma, gain):
         if not (20 < u[0] < W - 20 and 20 < u[1] < H - 20):
             continue
         sig = 12.0 if m == 0 else spot_sigma
-        amp = 900.0 if m == 0 else gain * 170.0 * (0.6 + 0.4 * np.cos(m / 9.0) ** 2)
+        amp = 900.0 if m == 0 else scene.spot_gain * gain * 170.0 * (0.6 + 0.4 * np.cos(m / 9.0) ** 2)
         r = int(5 * sig)
         yy, xx = np.mgrid[int(u[1]) - r : int(u[1]) + r + 1, int(u[0]) - r : int(u[0]) + r + 1]
         g = amp * np.exp(-0.5 * ((xx - u[0]) ** 2 + (yy - u[1]) ** 2) / sig**2)

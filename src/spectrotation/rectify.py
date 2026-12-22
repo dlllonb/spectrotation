@@ -90,6 +90,26 @@ def _edge_points(gray, p0, p1, expect=None, half=2.0):
     return np.array([p0 + ts[int(i)] * d + s * n for i, s, _ in pk])
 
 
+def _correlation_time(r):
+    """How many neighbouring edge points share one independent error: 1 + 2 sum of the residuals' autocorrelation over
+    the initial positive lags (the edge's residual pattern, from pixel aliasing, print roughness or JPEG blocks, runs
+    over several points; counting every point as independent made the angle errors 3-4x too small on short sides)."""
+    n = len(r)
+    if n < 8:
+        return 1.0
+    r = r - r.mean()
+    v = float(r @ r)
+    if v <= 0:
+        return 1.0
+    tau = 1.0
+    for k in range(1, n // 4):
+        rho = float(r[:-k] @ r[k:]) / v
+        if rho <= 0:
+            break
+        tau += 2 * rho
+    return tau
+
+
 def _tls_line(x):
     """Total least squares line through points (normalised coords): homogeneous line l (l . [x, y, 1] = 0), the
     angle's rms error (rad) and the offset's rms error."""
@@ -111,8 +131,9 @@ def _tls_line(x):
     rk = r[keep]
     sig = np.std(rk, ddof=2) if keep.sum() > 3 else 0.0
     span = np.ptp((x[keep] - m) @ dirn)
-    ang_err = sig / max(span, 1e-12) * np.sqrt(12.0 / max(keep.sum(), 1))
-    off_err = sig / np.sqrt(max(keep.sum(), 1))
+    n_eff = keep.sum() / _correlation_time(rk[np.argsort((x[keep] - m) @ dirn)])
+    ang_err = sig / max(span, 1e-12) * np.sqrt(12.0 / max(n_eff, 1))
+    off_err = sig / np.sqrt(max(n_eff, 1))
     l = np.array([nrm[0], nrm[1], -nrm @ m])
     return l, ang_err, off_err, int(keep.sum()), m, dirn
 

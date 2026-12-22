@@ -227,7 +227,10 @@ def cmd_measure(a):
 
 def main(argv=None):
     """Command-line entry point."""
-    ap = argparse.ArgumentParser(prog="spectrotation", description="Wire-grid rotation from diffraction photos.")
+    ap = argparse.ArgumentParser(
+        prog="spectrotation",
+        description="Wire-grid angle vs gravity from photos of its diffraction row, a string and FARO points.",
+    )
     ap.add_argument("--version", action="version", version=f"spectrotation {__version__}")
     sub = ap.add_subparsers(dest="cmd")
     c = sub.add_parser("calibrate", help="(earlier method) camera + screen from ChArUco boards and a reference photo")
@@ -250,7 +253,11 @@ def main(argv=None):
     register(sub)
     a = ap.parse_args(argv)
     if hasattr(a, "func"):
-        a.func(a)
+        try:
+            a.func(a)
+        except (RuntimeError, ValueError, FileNotFoundError) as e:  # a measurement problem: say it plainly
+            print(f"\nspectrotation {a.cmd}: {e}", file=sys.stderr)
+            return 1
     elif a.cmd == "calibrate":
         cmd_calibrate(a)
     elif a.cmd == "measure":

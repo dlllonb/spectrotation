@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 
 import numpy as np
 
@@ -30,7 +29,8 @@ def string_figure(res, title="String vs wire normal"):
     import matplotlib.pyplot as plt
 
     base = res["_base"]
-    i = len(base) // 2
+    seen = [k for k, r in enumerate(base) if r.get("string_face")] or list(range(len(base)))
+    i = seen[len(seen) // 2]  # the middle photo of those with the string traced
     f = base[i]["fit"]
     with style.context():
         fig = plt.figure(figsize=(10, 4.2))
@@ -161,7 +161,7 @@ def combine_figure(c, label):
             lw=1.2,
         )
         ax.set_yticks(y)
-        ax.set_yticklabels([Path(r["file"]).parent.name.replace("_", " ") or str(i + 1) for i, r in enumerate(h)])
+        ax.set_yticklabels([r["label"].replace("_", " ") or str(i + 1) for i, r in enumerate(h)])
         ax.set_xlabel(f"{label.lower()} (deg)")
         ax.set_title(f"{label}: {_pm(c['mean_deg'], c['error_deg'])} deg (band: total error)", fontsize=11, loc="left")
     return fig
