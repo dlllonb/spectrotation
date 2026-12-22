@@ -143,7 +143,7 @@ def _pose_check(dark, lit, value):
     )
 
 
-def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=None, lit=None):
+def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=None, lit=None, p_start=None):
     """Per photo: {channel: string vs wire normal (deg)} plus the row fit; in the face-on view for `normal`.
     Split burst (`lit`: the frames the strings in `gated` come from): every row fit is paired with every lit frame's
     string; rec['ch'] then holds the mean over the lit frames and rec['pairs'] the value per lit frame."""
@@ -153,15 +153,17 @@ def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=No
         to_face = lambda uv, d=d: rectify.face_on(camera.undistort(uv, d.size, k_scale), R, camera.f_px)  # noqa: E731
         faced.append((to_face, to_face(d.row.xy[d.row.good]), to_face(d.row.glare)[0]))
     # pass 1: each photo on its own; the burst's median geometry then numbers the orders in every photo the same way
-    p1 = []
-    for _, P, g0 in faced:
-        try:
-            p1.append(conical.fit_row(P, g0).params)
-        except RuntimeError:
-            pass
-    if not p1:
-        raise RuntimeError("the conical fit failed in every photo")
-    p_start = np.median(np.array(p1), 0)
+    # (given: the baseline's, reused by the budget's variants)
+    if p_start is None:
+        p1 = []
+        for _, P, g0 in faced:
+            try:
+                p1.append(conical.fit_row(P, g0).params)
+            except RuntimeError:
+                pass
+        if not p1:
+            raise RuntimeError("the conical fit failed in every photo")
+        p_start = np.median(np.array(p1), 0)
     rows = []
     if lit is not None:
         lit_face = [
@@ -173,7 +175,7 @@ def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=No
             raise RuntimeError("no colour channel of the string was traced in every lit frame")
         for _, P, g0 in faced:
             fit = conical.fit_row(P, g0, q_fixed, max_order, p_start=p_start)
-            rec = dict(fit=fit, ch={}, pairs={})
+            rec = dict(fit=fit, ch={}, pairs={}, p_start=p_start)
             for chn in chans:
                 per = [conical.string_angle(fit, lf(g[chn])) for lf, g in zip(lit_face, gated)]
                 rec["pairs"][chn] = [p["vs_wire_normal"] for p in per]
@@ -188,7 +190,7 @@ def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=No
         return rows
     for (to_face, P, g0), g in zip(faced, gated):
         fit = conical.fit_row(P, g0, q_fixed, max_order, p_start=p_start)
-        rec = dict(fit=fit, ch={})
+        rec = dict(fit=fit, ch={}, p_start=p_start)
         for chn in "RGB":
             if chn in g:
                 xy = to_face(g[chn])
@@ -275,6 +277,7 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None) -> dict:
     else:
         normal, nerr = None, None
     base = _angles(data, gated, camera, normal, lit=lit)
+    ps = base[0]["p_start"]
     S = _summary(base)
     terms = dict(photos=S["sem"], colour_channels=S["channel_sd"])
     split = None
@@ -298,23 +301,28 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None) -> dict:
                 nn = normal.copy()
                 nn[ax] += sgn * nerr[ax]
                 nn /= np.linalg.norm(nn)
-                vals.append(_summary(_angles(data, gated, camera, nn, lit=lit))["value"])
+                vals.append(_summary(_angles(data, gated, camera, nn, lit=lit, p_start=ps))["value"])
             sh.append((vals[0] - vals[1]) / 2)
         terms["perspective"] = float(np.hypot(*sh))
     else:
         terms["perspective"] = float("nan")
     lens = [
-        _summary(_angles(data, gated, camera, normal, k_scale=1 + s * camera.k1_err, lit=lit))["value"] for s in (1, -1)
+        _summary(_angles(data, gated, camera, normal, k_scale=1 + s * camera.k1_err, lit=lit, p_start=ps))["value"]
+        for s in (1, -1)
     ]
     terms["lens"] = abs(lens[0] - lens[1]) / 2
     mod = [
-        _summary(_angles(data, gated, camera, normal, max_order=15, lit=lit))["value"],
-        _summary(_angles(data, gated, camera, normal, q_fixed=conical.Q_NOMINAL, lit=lit))["value"],
+        _summary(_angles(data, gated, camera, normal, max_order=15, lit=lit, p_start=ps))["value"],
+        _summary(_angles(data, gated, camera, normal, q_fixed=conical.Q_NOMINAL, lit=lit, p_start=ps))["value"],
     ]
     terms["row_model"] = float(max(abs(m - S["value"]) for m in mod))
     gv = []
     for gw in GATES if clicked is None else ():
-        gv.append(_summary(_angles(data, strings.gate([d.trace for d in sfr], gw), camera, normal, lit=lit))["value"])
+        gv.append(
+            _summary(_angles(data, strings.gate([d.trace for d in sfr], gw), camera, normal, lit=lit, p_start=ps))[
+                "value"
+            ]
+        )
     if clicked is None:
         terms["string_tracer"] = float(np.ptp(gv) / 2)
     else:
@@ -330,14 +338,14 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None) -> dict:
         for k in (4.0, 10.0):
             dk = [replace(d, row=replace(d.row, good=_rescreen(d.row, k))) for d in data]
             try:
-                screen.append(_summary(_angles(dk, gated, camera, normal, lit=lit))["value"])
+                screen.append(_summary(_angles(dk, gated, camera, normal, lit=lit, p_start=ps))["value"])
             except RuntimeError:
                 pass
         allspots = [replace(d, row=replace(d.row, good=np.ones_like(d.row.good))) for d in data]
         try:
-            variants["every spot kept (row screen off)"] = _summary(_angles(allspots, gated, camera, normal, lit=lit))[
-                "value"
-            ]
+            variants["every spot kept (row screen off)"] = _summary(
+                _angles(allspots, gated, camera, normal, lit=lit, p_start=ps)
+            )["value"]
         except RuntimeError:
             variants["every spot kept (row screen off)"] = float("nan")
     terms["row_screen"] = float(np.ptp(screen) / 2)
@@ -397,6 +405,22 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None) -> dict:
     )
 
 
+def _row_model_check(rms_along):
+    """The conical row model along the row: a few px rms when the orders are numbered right; much more means a
+    misnumbered side (a glare halo's false or pulled spots near the zero order) or too few spots."""
+    m = float(np.median(rms_along))
+    lvl = "ok" if m < 3 else ("warn" if m < 5 else "bad")
+    return (
+        lvl,
+        f"row model fits to {m:.1f} px rms along the row"
+        + {
+            "ok": "",
+            "warn": ": look at the check picture for false spots near the zero order",
+            "bad": ": the orders are probably misnumbered or too few; this burst cannot be used as it is",
+        }[lvl],
+    )
+
+
 def _checks(data, base, S, geo, planes):
     """Plain-language quick-look checks: (level, message), level 'ok' / 'warn' / 'bad'."""
     out = []
@@ -448,12 +472,8 @@ def _checks(data, base, S, geo, planes):
         )
     else:
         out.append(("bad", "no rectangle marked: perspective not corrected (mark the printed square)"))
-    out.append(
-        (
-            "ok",
-            f"beam tilt psi {geo['psi_deg']:.3f} deg (row curvature); row model rms {geo['along_rms_px']:.1f} px along",
-        )
-    )
+    out.append(("ok", f"beam tilt psi {geo['psi_deg']:.3f} deg (row curvature)"))
+    out.append(_row_model_check([r["fit"].rms_along for r in base]))
     off = [int(n_.split()[0]) for d in data for n_ in d.row.notes if "spots off the row" in n_]
     if off:
         out.append(
@@ -504,8 +524,21 @@ def analyse_row(data, camera, normal=None) -> dict:
         )
     )
     sd = float(ang.std(ddof=1)) if n > 1 else 0.0
-    chk.append(("ok" if sd < 0.003 else "warn", f"wire normal steady to {sd:.4f} deg between photos"))
-    chk.append(("ok", f"beam tilt psi {out['psi_deg']:.3f} +- {out['psi_err_deg']:.3f} deg"))
+    chk.append(
+        (
+            "ok" if sd < 0.003 else ("warn" if sd < 0.05 else "bad"),
+            f"wire normal steady to {sd:.4f} deg between photos"
+            + ("" if sd < 0.05 else ": the row fit is not reliable (see the row model line)"),
+        )
+    )
+    chk.append(_row_model_check([f.rms_along for f in fits]))
+    pe = out["psi_err_deg"]
+    chk.append(
+        (
+            "ok" if pe < 0.1 else ("warn" if pe < 1.0 else "bad"),
+            f"beam tilt psi {out['psi_deg']:.3f} +- {pe:.3f} deg" + ("" if pe < 0.1 else ": poorly measured"),
+        )
+    )
     if not planes:
         chk.append(("warn", "no square marked: directions are in the tilted camera view"))
     out["checks"] = chk

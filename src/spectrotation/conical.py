@@ -56,14 +56,21 @@ def along_model(p, n):
     return tf + R0 * np.tan(np.arcsin(np.clip(sig + n * q, -0.999, 0.999)) - thf)
 
 
-def _walk_orders(t, sp):
+def _walk_orders(t, sp, skip=0.0):
     """Integer orders, walking outward from the glare (t = 0) on each side: each gap is divided by the spacing
-    extrapolated (quadratic in order) from the spots already numbered on that side."""
+    extrapolated (quadratic in order) from the spots already numbered on that side. skip > 0: the walk starts at the
+    first spot beyond `skip` px (numbered from its distance), and spots closer to the glare are left unnumbered (a
+    large glare's halo makes false and merged spots there; 12-17 50c, 50e)."""
     n = np.zeros(len(t), int)
     for sg in (1, -1):
-        idx = np.where(sg * t > 0)[0]
+        idx = np.where(sg * t > skip)[0]
         idx = idx[np.argsort(sg * t[idx])]
-        pos, ords = [0.0], [0]
+        n[np.where((sg * t > 0) & (sg * t <= skip))[0]] = NOT_ORDER
+        if skip > 0 and len(idx):
+            k0 = max(1, int(np.round(sg * t[idx[0]] / sp)))
+            pos, ords = [sg * t[idx[0]] - k0 * sp], [0]  # a virtual zero k0 spacings in
+        else:
+            pos, ords = [0.0], [0]
         for i in idx:
             gap = sg * t[i] - pos[-1]
             if len(ords) >= 4:
@@ -85,6 +92,61 @@ def _assign(pp, t):
     return np.round((np.sin(np.arctan((t - tf) / R0) + thf) - sig) / q).astype(int)
 
 
+def _renumber(p, n, rms, t, ok, sp, qn, fit, stages, skip_sp=2.5):
+    """Other numberings of the orders, for a photo on its own (12-17 50c-e: a large glare makes false and merged
+    spots near the zero order, a spot there pulled outward by its halo puts a whole side off by one; a screen turned
+    to the beam makes the symmetric start stall). Each side is walked from beyond `skip_sp` spacings, with offsets
+    -1, 0, +1 per side, from several tilted starts; the numbering with the lowest rms on those spots is kept if it
+    beats the plain walk there, and spots nearer the glare are re-admitted where they sit on an order."""
+    outer = np.abs(t) > skip_sp * sp
+    if outer.sum() < 8 or not ((t > 0) & outer).any() or not ((t < 0) & outer).any():
+        return p, n, rms, ok, t
+    w = _walk_orders(t, sp, skip=skip_sp * sp)
+    use = outer & (w != NOT_ORDER)
+
+    def rms_on(pp, nn):
+        return float(np.sqrt(np.mean((along_model(pp, nn) - t[use]) ** 2)))
+
+    best = (rms_on(p, n[use]), None)
+    if best[0] < 0.02 * sp:  # the walk already fits (orders numbered right): nothing to search
+        return p, n, rms, ok, t
+    for dpos in (-1, 0, 1):
+        for dneg in (-1, 0, 1):
+            nn = w[use] + np.where(t[use] > 0, dpos, -dneg)
+            if np.any((nn == 0) | (np.sign(nn) != np.sign(t[use]))):
+                continue
+            for thf in np.radians([0, -10, 10, -20, 20]):
+                p0 = np.array([0.0, sp / qn, np.sin(thf), thf, qn])
+                cp = p0
+                for free in stages:
+                    cp, _, crms = fit(cp, nn, free, t[use])
+                # (a shift of every order by one is exactly degenerate with sigma: such a candidate can tie, not win)
+                if cp[1] > 0 and abs(cp[4] / qn - 1) < 0.5 and crms < best[0] - 1e-6:
+                    best = (crms, cp)
+    if best[1] is None:
+        return p, n, rms, ok, t
+    cp = best[1]
+    na = _assign(cp, t)
+    local = np.abs(along_model(cp, na + 0.5) - along_model(cp, na - 0.5))
+    on = np.abs(along_model(cp, na) - t) < 0.25 * local
+    on &= ~((np.abs(t) <= skip_sp * sp) & (np.abs(along_model(cp, na) - t) >= 0.15 * local))  # inner: stricter
+    ok = ok.copy()
+    ok[np.where(ok)[0][~on]] = False
+    cp, na = _recentre(cp, na)
+    return cp, na[on], best[0], ok, t[on]
+
+
+def _recentre(p, n):
+    """Renumber so that order 0 is the one nearest the glare (t = 0). Shifting every order by m with sigma -> sigma
+    + m q leaves the model unchanged: only the labels move. (A large glare's centroid can sit 0.4 spacings from the
+    zero order: 12-17 50c.)"""
+    q = p[4]
+    m = min(range(-5, 6), key=lambda k: abs(along_model(np.r_[p[:2], p[2] + k * q, p[3:]], np.array([0]))[0]))
+    if m == 0:
+        return p, n
+    return np.r_[p[:2], p[2] + m * q, p[3:]], np.where(n == NOT_ORDER, n, n - m)
+
+
 def _fit_along(t, q_fixed=None, p_start=None, max_order=None):
     """Along-row fit. Orders: walked out from the glare, or (p_start given: the burst's median geometry) assigned
     from that model, so that every photo of a burst is numbered the same way."""
@@ -104,35 +166,47 @@ def _fit_along(t, q_fixed=None, p_start=None, max_order=None):
         n = _assign(p, t)
         n = np.where(np.abs(along_model(p, n) - t) < 0.3 * sp, n, NOT_ORDER)
     ok = n != NOT_ORDER
-    if max_order is not None:
-        ok &= np.abs(n) <= max_order
     t, n = t[ok], n[ok]
     scale = np.array([100, 1000, 0.01, 0.01, 0.001])
 
-    def fit(pp, nn, free):
+    def fit(pp, nn, free, tt=None):
+        tt = t if tt is None else tt
+
         def fun(x):
             q_ = pp.copy()
             q_[free] = x
-            return along_model(q_, nn) - t
+            return along_model(q_, nn) - tt
 
         rr = least_squares(fun, pp[free], x_scale=scale[free])
         q_ = pp.copy()
         q_[free] = rr.x
-        return q_, rr, float(np.sqrt(np.mean((along_model(q_, nn) - t) ** 2)))
+        return q_, rr, float(np.sqrt(np.mean((along_model(q_, nn) - tt) ** 2)))
 
     stages = [[0, 1, 2, 3] + ([] if q_fixed is not None else [4])]
     if p_start is None:
         stages = [[0, 1]] + stages
-    for free in stages:
-        p, res, rms = fit(p, n, free)
-        for _ in range(6 if p_start is None else 0):  # re-label from the model; keep only if the rms drops
-            n_new = _assign(p, t)
-            if (n_new == n).all():
-                break
-            p2, res2, rms2 = fit(p, n_new, free)
-            if rms2 >= rms:
-                break
-            p, res, rms, n = p2, res2, rms2, n_new
+
+    def run(p, n):
+        for free in stages:
+            p, res, rms = fit(p, n, free)
+            for _ in range(6 if p_start is None else 0):  # re-label from the model; keep only if the rms drops
+                n_new = _assign(p, t)
+                if (n_new == n).all():
+                    break
+                p2, res2, rms2 = fit(p, n_new, free)
+                if rms2 >= rms:
+                    break
+                p, res, rms, n = p2, res2, rms2, n_new
+        return p, res, rms, n
+
+    p, res, rms, n = run(p, n)
+    if p_start is None:
+        p, n, rms, ok, t = _renumber(p, n, rms, t, ok, sp, qn, fit, stages)
+    if max_order is not None:  # the numbering is settled on every spot first, then the outer orders are left out
+        inner = np.abs(n) <= max_order
+        ok[np.where(ok)[0][~inner]] = False
+        t, n = t[inner], n[inner]
+        p, res, rms = fit(p, n, stages[-1])
     r = along_model(p, n) - t
     far = np.abs(r) > 0.25 * sp
     if far.sum() > max(3, 0.1 * len(t)):
@@ -152,7 +226,9 @@ def fit_row(spots_xy, glare_xy, q_fixed=None, max_order=None, p_start=None) -> R
     P = np.asarray(spots_xy, float)
     m0 = P.mean(0)
     e = np.linalg.svd(P - m0)[2][0]
-    e = e if e[0] + 1e-9 * e[1] >= 0 else -e
+    # along the row's dominant image direction (a row running down a portrait photo: e points down), so that the
+    # across direction n, and the sign of psi, do not flip with a slight lean of the row between views
+    e = e if e[np.argmax(np.abs(e))] > 0 else -e
     nv = np.array([-e[1], e[0]])
     g = np.asarray(glare_xy, float)
     T, S = (P - g) @ e, (P - g) @ nv
