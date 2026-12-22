@@ -177,5 +177,6 @@ def combine_figure(c, label):
             [f"hang {r['hang']}: " + (r["label"].replace("_", " ") or str(i + 1)) for i, r in enumerate(h)]
         )
         ax.set_xlabel(f"{label.lower()} (deg); bars: each burst, photos and FARO; band: total error")
+        ax.ticklabel_format(axis="x", useOffset=False)  # full values on the axis (no "+9e1" offset label)
         ax.set_title(f"{label}: {_pm(c['mean_deg'], c['error_deg'])} deg", fontsize=11, loc="left")
     return fig
