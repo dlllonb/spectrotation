@@ -31,8 +31,10 @@ class Plane:
     notes: list = field(default_factory=list)
 
 
-def _edge_points(gray, p0, p1):
-    """Sub-pixel edge positions along the side p0 -> p1 (px): max |gradient| on profiles across it."""
+def _edge_points(gray, p0, p1, expect=None, half=2.0):
+    """Sub-pixel edge positions along the side p0 -> p1 (px): max |gradient| on profiles across it. `expect`: a
+    function of the distance along the side giving where the edge is expected (px across); the edge is then looked
+    for only within `half` px of it (used to follow one edge of several along a long line)."""
     p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
     L = np.linalg.norm(p1 - p0)
     d = (p1 - p0) / L
@@ -62,6 +64,12 @@ def _edge_points(gray, p0, p1):
             out.append((i, ss[j] + (0.0 if den == 0 else 0.5 * (a - c) / den) * 0.5, b))
         return np.array(out)
 
+    if expect is not None:
+        pk = peaks(np.asarray(expect(ts), float), half)
+        if len(pk) == 0:
+            return np.zeros((0, 2))
+        strong = pk[:, 2] > 0.25 * np.median(pk[:, 2])  # no edge in the window: noise peaks are weak
+        return np.array([p0 + ts[int(i)] * d + s * n for i, s, _ in pk[strong]])
     pk = peaks()
     if len(pk) < 20:
         return np.zeros((0, 2))

@@ -38,7 +38,7 @@ def _dump(obj, path):
 def cmd_mark(a):
     from .marks import mark
 
-    m = mark(a.photo, a.output)
+    m = mark(a.photo, a.output, lit_path=a.lit, string_points=a.string_points)
     print(f"wrote {a.output}: zero order {m.zero_order}, {len(m.rectangles)} rectangle(s)")
 
 
@@ -66,7 +66,16 @@ def cmd_string(a):
 
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
-    res, _ = measure_burst(a.photos, a.marks, a.camera, laser=a.laser)
+    tilt = (tuple(a.tilt_deg), a.tilt_err) if a.tilt_deg else None
+    res, _ = measure_burst(
+        a.photos,
+        a.marks,
+        a.camera,
+        laser=a.laser,
+        row_paths=a.row_photos,
+        tilt=tilt,
+        nostring_paths=a.no_string_photos,
+    )
     print()
     for lvl, msg in res["checks"]:
         print(f"  [{lvl:4s}] {msg}")
@@ -264,23 +273,31 @@ def cmd_encoder(a):
 def cmd_lens(a):
     from .camera import load_camera
     from .io import load
-    from .lens import fit_lens, line_points
+    from .lens import fit_lens, line_points, lines_figure
+    from .plots import save
 
     base = load_camera(a.camera)
-    lines, size = [], None
+    lines, size, first = [], None, None
     for ph_path in a.photos:
         ph = load(ph_path)
         size = (ph.rgb.shape[1], ph.rgb.shape[0])
-        for x0, y0, x1, y1 in a.line:
-            P = line_points(ph, (x0, y0), (x1, y1), a.kind)
+        for kind, (x0, y0, x1, y1) in [("edge", ln) for ln in a.line or []] + [
+            ("dark", ln) for ln in a.dark_line or []
+        ]:
+            P = line_points(ph, (x0, y0), (x1, y1), kind)
             if len(P) >= 20:
                 lines.append(P)
+                if first is None or first[0] == ph_path:
+                    first = (ph_path, (first[1] if first else []) + [P])
             else:
                 print(
-                    f"  {ph.name}: no {a.kind} found along ({x0:.0f}, {y0:.0f}) to ({x1:.0f}, {y1:.0f}): check the ends"
+                    f"  {ph.name}: no {kind} line found along ({x0:.0f}, {y0:.0f}) to ({x1:.0f}, {y1:.0f}): "
+                    "check the ends"
                 )
+    if not lines:
+        raise SystemExit("no line found")
     if len(lines) < 2:
-        raise SystemExit("need at least 2 lines found")
+        print("  [warn] one line only: k1 rests on its bend alone; add lines on the other side of the centre")
     r = fit_lens(lines, size, base.f_px, k2=a.k2, base=base)
     cam = r["camera"]
     cam.k1_err = max(abs(r["k1_err_abs"] / r["k1"]) if r["k1"] else 1.0, 0.05)
@@ -309,7 +326,10 @@ def cmd_lens(a):
             "  [warn] the lines stay near the centre (reach {:.0%} of the half-diagonal): "
             "add lines near the edges".format(r["reach"])
         )
-    print(f"wrote {a.output} (use it as --camera)")
+    fig_path = Path(a.output).with_name("lens_lines.png")
+    ph0 = load(first[0])
+    save(lines_figure(ph0, first[1], r), fig_path)
+    print(f"wrote {a.output} (use it as --camera) and {fig_path} (check that each line follows one edge)")
 
 
 def cmd_demo(a):
@@ -326,7 +346,9 @@ def cmd_demo(a):
 
 def register(sub):
     s = sub.add_parser("mark", help="mark the zero order, row, string and square on one photo (opens a window)")
-    s.add_argument("photo")
+    s.add_argument("photo", help="a photo of the burst (with --lit: a dark frame, for the zero order and the row)")
+    s.add_argument("--lit", help="split burst: a lit frame, for the string and the square")
+    s.add_argument("--string-points", action="store_true", help="fallback: click points along the string (no tracing)")
     s.add_argument("-o", "--output", default="marks.json")
     s.set_defaults(func=cmd_mark)
     s = sub.add_parser(
@@ -339,7 +361,21 @@ def register(sub):
     s.add_argument("-o", "--output", default="check.png", help="picture of what was found")
     s.set_defaults(func=cmd_check)
     s = sub.add_parser("string", help="one burst: the string's angle to the wire normal, with checks")
-    s.add_argument("photos", nargs="+")
+    s.add_argument("photos", nargs="+", help="the photos (with --row-photos: the lit frames, string and square)")
+    s.add_argument(
+        "--row-photos", nargs="+", help="dark frames for the row, when the string is in separate (lit) frames"
+    )
+    s.add_argument(
+        "--tilt-deg",
+        nargs=2,
+        type=float,
+        metavar=("A", "B"),
+        help="fallback when no square is in view: the camera's tilt off square (as `check` prints it)",
+    )
+    s.add_argument("--tilt-err", type=float, default=0.5, help="error of the typed tilt (deg; default 0.5)")
+    s.add_argument(
+        "--no-string-photos", nargs="+", help="frames with the string removed (same pose): checks the string's pull"
+    )
     s.add_argument("--marks", required=True, help="marks.json (from `spectrotation mark`, or written by hand)")
     s.add_argument(
         "--camera", default="eos-rp-50mm", help="preset (eos-rp-50mm, eos-rp-16mm), camera.json, or f_mm/pixel_um"
@@ -378,11 +414,17 @@ def register(sub):
         nargs=4,
         type=float,
         action="append",
-        required=True,
         metavar=("X0", "Y0", "X1", "Y1"),
-        help="ends of a straight line in the photo (px); repeat for each line, near the edges is best",
+        help="ends of a straight light/dark edge in the photo (px); repeat for each one; near the borders is best",
     )
-    s.add_argument("--kind", default="edge", choices=["edge", "dark"], help="light/dark edge, or a thin dark line")
+    s.add_argument(
+        "--dark-line",
+        nargs=4,
+        type=float,
+        action="append",
+        metavar=("X0", "Y0", "X1", "Y1"),
+        help="ends of a thin dark straight line (a taut string, a seam); repeat for each one",
+    )
     s.add_argument("--camera", default="50/5.76", help="start values (preset, camera.json or f_mm/pixel_um)")
     s.add_argument("--k2", action="store_true", help="also fit k2 (wide lenses, lines reaching the corners)")
     s.add_argument("-o", "--output", default="camera.json")

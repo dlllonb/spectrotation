@@ -126,8 +126,14 @@ SQUARE_SS = 8  # sub-samples per pixel side for the printed square (2 left an al
 # pixel rows that biased the face-on perspective by 0.5 deg of tilt; 12-21)
 
 
-def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3) -> np.ndarray:
+def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3, mode="both") -> np.ndarray:
+    """mode: 'both' (spots, string and square in one photo), 'dark' (room dark: spots only) or 'lit' (room lit:
+    string and square, the spots fainter on the brighter screen) or 'nostring' ('both' with the string removed)."""
     W, H = scene.size
+    if mode == "dark":
+        img = np.full((H, W, 3), 6.0) + rng.normal(0, 1.5, (H, W, 3))
+        _spots_into(img, scene, sc, spot_sigma, 1.0)
+        return np.clip(img, 0, 255).astype(np.uint8)
     img = np.full((H, W, 3), 60.0) + rng.normal(0, 2.0, (H, W, 3))
     # printed square: paper with a black square, by inverse mapping of the pixels near it
     cam = scene.camera()
@@ -166,8 +172,8 @@ def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3) -> np.ndarra
     paper = (np.abs(xx - xx.mean()) < (x1 - x0) / 2 - 2) & (np.abs(yy - yy.mean()) < (y1 - y0) / 2 - 2)
     img[y0:y1, x0:x1] = np.where(paper[..., None], 200.0 - 185.0 * acc[..., None], img[y0:y1, x0:x1])
     # string: a dark thread (distance to its projected polyline)
-    tt = np.linspace(0, 1, 400)
-    sp = scene.project(sc, sc["string"][0] + tt[:, None] * (sc["string"][1] - sc["string"][0]))
+    tt = np.linspace(0, 1, 400) if mode != "nostring" else np.zeros(0)
+    sp = scene.project(sc, sc["string"][0] + tt[:, None] * (sc["string"][1] - sc["string"][0])) if len(tt) else []
     for i in range(len(sp) - 1):
         p, q = sp[i], sp[i + 1]
         lo, hi = np.floor(np.minimum(p, q) - 8).astype(int), np.ceil(np.maximum(p, q) + 8).astype(int)
@@ -182,34 +188,66 @@ def render(scene: Scene, sc, rng, spot_sigma=3.5, string_sigma=1.3) -> np.ndarra
         prof = np.exp(-0.5 * (dist / string_sigma) ** 2)
         sub = img[lo[1] : hi[1], lo[0] : hi[0]]
         np.minimum(sub, 60.0 - 25.0 * prof[..., None] + (sub - 60.0) * 0 + rng.normal(0, 0.5, sub.shape), out=sub)
-    # spots: green Gaussians; the zero order is a saturated glare
+    _spots_into(img, scene, sc, spot_sigma, 0.5 if mode == "lit" else 1.0)
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def _spots_into(img, scene, sc, spot_sigma, gain):
+    """Spots: green Gaussians; the zero order is a saturated glare."""
+    H, W = img.shape[:2]
     for m, P in sc["spots"].items():
         u = scene.project(sc, P)[0]
         if not (20 < u[0] < W - 20 and 20 < u[1] < H - 20):
             continue
         sig = 12.0 if m == 0 else spot_sigma
-        amp = 900.0 if m == 0 else 170.0 * (0.6 + 0.4 * np.cos(m / 9.0) ** 2)
+        amp = 900.0 if m == 0 else gain * 170.0 * (0.6 + 0.4 * np.cos(m / 9.0) ** 2)
         r = int(5 * sig)
         yy, xx = np.mgrid[int(u[1]) - r : int(u[1]) + r + 1, int(u[0]) - r : int(u[0]) + r + 1]
         g = amp * np.exp(-0.5 * ((xx - u[0]) ** 2 + (yy - u[1]) ** 2) / sig**2)
         img[yy, xx, 1] += g
         img[yy, xx, 0] += 0.15 * g
         img[yy, xx, 2] += 0.15 * g
-    return np.clip(img, 0, 255).astype(np.uint8)
+    return img
 
 
-def make_burst(out_dir, n_photos=5, scene: Scene | None = None, seed=0) -> dict:
-    """Render a synthetic burst and write photos, marks.json, camera.json, faro.csv and truth.json to out_dir."""
+def _bumped(img, bump):
+    """The camera knocked between two sets: the image shifted by (dx, dy) px and turned by rot deg about its centre."""
+    from scipy import ndimage as ndi
+
+    dx, dy, rot = bump
+    H, W = img.shape[:2]
+    a = np.radians(rot)
+    Rm = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])  # (row, col) frame
+    c = np.array([H / 2, W / 2])
+    off = c - Rm @ (c + np.array([dy, dx]))
+    out = np.stack([ndi.affine_transform(img[..., k].astype(float), Rm, off, order=1) for k in range(3)], -1)
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def make_burst(out_dir, n_photos=5, scene: Scene | None = None, seed=0, n_dark=0, bump=None, n_nostring=0) -> dict:
+    """Render a synthetic burst and write photos, marks.json, camera.json, faro.csv and truth.json to out_dir.
+    n_dark > 0: a split burst instead, n_dark dark frames (DARK_*, spots only) and n_photos lit frames (LIT_*, string
+    and square); `bump` = (dx px, dy px, turn deg) moves the camera between the two sets."""
     scene = scene or Scene()
     sc = scene.build()
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
-    paths = []
+    paths, dark = [], []
+    for i in range(n_dark):
+        p = out / f"DARK_{i + 1:04d}.png"
+        Image.fromarray(render(scene, sc, rng, mode="dark")).save(p)
+        dark.append(p)
     for i in range(n_photos):
-        p = out / f"SYN_{i + 1:04d}.png"
-        Image.fromarray(render(scene, sc, rng)).save(p)
+        p = out / (f"LIT_{i + 1:04d}.png" if n_dark else f"SYN_{i + 1:04d}.png")
+        img = render(scene, sc, rng, mode="lit" if n_dark else "both")
+        Image.fromarray(_bumped(img, bump) if bump else img).save(p)
         paths.append(p)
+    bare = []
+    for i in range(n_nostring):
+        p = out / f"NOSTR_{i + 1:04d}.png"
+        Image.fromarray(render(scene, sc, rng, mode="nostring")).save(p)
+        bare.append(p)
     pr = lambda P: (scene.project(sc, P)[0] + rng.normal(0, 2, 2)).round(1).tolist()  # noqa: E731 - "clicks"
     ms = sorted(sc["spots"])
     marks = dict(
@@ -239,6 +277,8 @@ def make_burst(out_dir, n_photos=5, scene: Scene | None = None, seed=0) -> dict:
         psi_deg=scene.psi_deg,
         theta_smr_deg=theta_smr,
         photos=[p.name for p in paths],
+        dark_photos=[p.name for p in dark],
+        nostring_photos=[p.name for p in bare],
     )
     with open(out / "truth.json", "w") as fh:
         json.dump(truth, fh, indent=1)

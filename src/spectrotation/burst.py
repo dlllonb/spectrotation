@@ -33,6 +33,8 @@ class Marks:
     rectangles: list = field(default_factory=list)  # [[[x, y] * 4], ...]: corners in order (printed square, window)
     rectangle_tolerance_deg: float = 0.02  # how square the rectangle is (print ~0.02; window frames more)
     photo: str = ""
+    string_points: list = field(default_factory=list)  # fallback: points clicked along the string (no tracer)
+    lit_photo: str = ""  # split burst: the lit photo the string and square were marked on
 
     @classmethod
     def load(cls, path):
@@ -78,8 +80,73 @@ def extract(paths, marks: Marks, camera: Camera, laser="green", log=print) -> li
     return out
 
 
-def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=None):
-    """Per photo: {channel: string vs wire normal (deg)} plus the row fit; in the face-on view for `normal`."""
+def extract_split(dark_paths, lit_paths, marks: Marks, camera: Camera, laser="green", log=print):
+    """A split burst (the site checklist: dark frames for the spots, lit frames for the string and the square, from
+    one tripod pose). Dark frames: the row only. Lit frames: the string, masked at the spots found in the dark frames,
+    the square, and (if the laser is on and the spots show) the row again, for the pose check."""
+    dark = []
+    for p in dark_paths:
+        ph = load(p)
+        rw = measure_row(ph, marks.zero_order, marks.row_point, laser)
+        log(f"  {ph.name} (dark): {int(rw.good.sum())} spots ({int((rw.sat > 0).sum())} saturated)")
+        dark.append(PhotoData(ph.name, (ph.rgb.shape[1], ph.rgb.shape[0]), rw, None, None))
+        del ph
+    ref = max(dark, key=lambda d: int(d.row.good.sum())).row
+    mask_xy = ref.xy[ref.good]
+    mask_r = np.where(ref.sat[ref.good] > 0, 0.45, 0.32) * ref.spacing
+    lit = []
+    for p in lit_paths:
+        ph = load(p)
+        try:
+            rw = measure_row(ph, marks.zero_order, marks.row_point, laser)
+            if rw.good.sum() < 10:
+                rw = None
+        except RuntimeError:
+            rw = None
+        tr = strings.trace(ph, marks.string[0], marks.string[1], mask_xy, spot_r=mask_r) if marks.string else None
+        pl = (
+            rectify.plane_from_rectangles(ph, camera, marks.rectangles, marks.rectangle_tolerance_deg)
+            if marks.rectangles
+            else None
+        )
+        n_str = {c: len(tr.ch[c]["t"]) for c in "RGB"} if tr is not None else "none"
+        log(f"  {ph.name} (lit): string chunks {n_str}; row {'seen' if rw is not None else 'not seen'}")
+        lit.append(PhotoData(ph.name, (ph.rgb.shape[1], ph.rgb.shape[0]), rw, tr, pl))
+        del ph
+    return dark, lit
+
+
+def _pose_check(dark, lit, value):
+    """Did the camera move between the dark and the lit frames? The row's direction and the glare in the lit frames
+    (laser on) against the dark frames. A turn of the camera about its axis adds to the string angle one for one."""
+    seen = [d for d in lit if d.row is not None]
+    if not seen:
+        return [("warn", "pose not checked: no row in the lit frames (keep the laser on while taking them)")], {}
+    ang = lambda ds: np.array([np.degrees(np.arctan2(d.row.direction[1], d.row.direction[0])) for d in ds])  # noqa: E731
+    ad, al = ang(dark), ang(seen)
+    sd_d = float(ad.std(ddof=1)) if len(ad) > 1 else 0.003
+    sd_l = max(float(al.std(ddof=1)) if len(al) > 1 else sd_d, sd_d)
+    err = float(np.hypot(sd_d / np.sqrt(len(ad)), sd_l / np.sqrt(len(al))))
+    turn = float(al.mean() - ad.mean())
+    shift = float(np.linalg.norm(np.mean([d.row.glare for d in seen], 0) - np.mean([d.row.glare for d in dark], 0)))
+    lim = max(3 * err, 0.003)
+    bad = abs(turn) > lim or shift > 1.5
+    msg = f"camera pose, lit vs dark frames: turned {turn:+.4f} +- {err:.4f} deg, glare moved {shift:.1f} px" + (
+        ": the camera moved between them; retake both sets without touching it (if you cannot: the result "
+        f"corrected for the measured turn would be {value + turn:+.4f} deg, a fallback only)"
+        if bad
+        else ""
+    )
+    # sign: a turn of the camera between the sets adds to the string angle one for one, with the opposite sign
+    return [("bad" if bad else "ok", msg)], dict(
+        turn_deg=turn, turn_err_deg=err, glare_shift_px=shift, corrected_deg=value + turn
+    )
+
+
+def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=None, lit=None):
+    """Per photo: {channel: string vs wire normal (deg)} plus the row fit; in the face-on view for `normal`.
+    Split burst (`lit`: the frames the strings in `gated` come from): every row fit is paired with every lit frame's
+    string; rec['ch'] then holds the mean over the lit frames and rec['pairs'] the value per lit frame."""
     R = rectify.rotation_to_face(normal) if normal is not None else np.eye(3)
     faced = []
     for d in data:
@@ -96,6 +163,29 @@ def _angles(data, gated, camera, normal, k_scale=1.0, max_order=None, q_fixed=No
         raise RuntimeError("the conical fit failed in every photo")
     p_start = np.median(np.array(p1), 0)
     rows = []
+    if lit is not None:
+        lit_face = [
+            lambda uv, d=d: rectify.face_on(camera.undistort(uv, d.size, k_scale), R, camera.f_px)  # noqa: E731
+            for d in lit
+        ]
+        chans = [c for c in "RGB" if all(c in g for g in gated)]
+        if not chans:
+            raise RuntimeError("no colour channel of the string was traced in every lit frame")
+        for _, P, g0 in faced:
+            fit = conical.fit_row(P, g0, q_fixed, max_order, p_start=p_start)
+            rec = dict(fit=fit, ch={}, pairs={})
+            for chn in chans:
+                per = [conical.string_angle(fit, lf(g[chn])) for lf, g in zip(lit_face, gated)]
+                rec["pairs"][chn] = [p["vs_wire_normal"] for p in per]
+                rec["ch"][chn] = dict(
+                    vs_wire_normal=float(np.mean([p["vs_wire_normal"] for p in per])),
+                    vs_chord=float(np.mean([p["vs_chord"] for p in per])),
+                    offset_px=float(np.mean([p["offset_px"] for p in per])),
+                    span_px=per[0]["span_px"],
+                )
+                rec.setdefault("string_face", {})[chn] = lit_face[0](gated[0][chn])
+            rows.append(rec)
+        return rows
     for (to_face, P, g0), g in zip(faced, gated):
         fit = conical.fit_row(P, g0, q_fixed, max_order, p_start=p_start)
         rec = dict(fit=fit, ch={})
@@ -144,10 +234,39 @@ def _static_texture(rows):
     return float(np.degrees(sig * lever)), sig
 
 
-def analyse(data, camera, gate_px=GATES[1]) -> dict:
-    """Baseline value, the error budget from the photos, and the checks."""
-    gated = strings.gate([d.trace for d in data], gate_px)
-    planes = [d.plane for d in data if d.plane is not None]
+def _clicked_error_deg(pts):
+    """Slope error (deg) of a straight line through points clicked by hand, from their scatter about it."""
+    pts = np.asarray(pts, float)
+    c = pts.mean(0)
+    _, sv, vt = np.linalg.svd(pts - c)
+    t = (pts - c) @ vt[0]
+    r = (pts - c) @ vt[1]
+    sig = np.sqrt((r**2).sum() / max(len(pts) - 2, 1))
+    return float(np.degrees(sig / np.sqrt(((t - t.mean()) ** 2).sum())))
+
+
+def _rescreen(rw, k):
+    """The row's outlier screen (row.measure_row) at k x the robust rms instead of 6: spots off a weighted
+    quadratic along the row."""
+    d = rw.direction / np.linalg.norm(rw.direction)
+    t = (rw.xy - rw.glare) @ d
+    s = (rw.xy - rw.glare) @ np.array([-d[1], d[0]])
+    q = np.polynomial.polynomial.polyfit(t / 1000.0, s, 2, w=np.sqrt(rw.flux))
+    r = s - np.polynomial.polynomial.polyval(t / 1000.0, q)
+    rr = 1.4826 * np.median(np.abs(r - np.median(r)))
+    return np.abs(r) < max(k * rr, 1.0)
+
+
+def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None) -> dict:
+    """Baseline value, the error budget from the photos, and the checks. `lit`: the lit frames of a split burst
+    (`data` then holds the dark frames, for the row only). `clicked`: points clicked along the string, used in
+    place of the tracer (a coarse fallback)."""
+    sfr = lit if lit is not None else data  # the frames with the string and the square
+    if clicked is not None:
+        gated = [{"G": np.asarray(clicked, float)} for _ in sfr]
+    else:
+        gated = strings.gate([d.trace for d in sfr], gate_px)
+    planes = [d.plane for d in sfr if d.plane is not None]
     if planes:
         N = np.array([p.normal for p in planes])
         normal = N.mean(0)
@@ -155,9 +274,21 @@ def analyse(data, camera, gate_px=GATES[1]) -> dict:
         nerr = np.mean([p.normal_err for p in planes], 0)
     else:
         normal, nerr = None, None
-    base = _angles(data, gated, camera, normal)
+    base = _angles(data, gated, camera, normal, lit=lit)
     S = _summary(base)
     terms = dict(photos=S["sem"], colour_channels=S["channel_sd"])
+    split = None
+    if lit is not None:  # rows and strings from different frames: each one's photo-to-photo scatter, then together
+        M = np.array([[np.mean([r["pairs"][c][j] for c in r["pairs"]]) for j in range(len(lit))] for r in base])
+        per_lit = M.mean(0)
+        s_sem = float(per_lit.std(ddof=1) / np.sqrt(len(per_lit))) if len(per_lit) > 1 else float("nan")
+        terms["photos"] = float(np.hypot(S["sem"], s_sem))
+        split = dict(
+            row_sem=S["sem"],
+            string_sem=s_sem,
+            per_lit_photo=dict(zip([d.name for d in lit], per_lit.tolist())),
+            string_photo_sd=float(per_lit.std(ddof=1)) if len(per_lit) > 1 else float("nan"),
+        )
     terms["speckle"], sig_static = _static_texture(base)
     if normal is not None:  # perspective: the screen normal moved by its error, each axis
         sh = []
@@ -167,34 +298,49 @@ def analyse(data, camera, gate_px=GATES[1]) -> dict:
                 nn = normal.copy()
                 nn[ax] += sgn * nerr[ax]
                 nn /= np.linalg.norm(nn)
-                vals.append(_summary(_angles(data, gated, camera, nn))["value"])
+                vals.append(_summary(_angles(data, gated, camera, nn, lit=lit))["value"])
             sh.append((vals[0] - vals[1]) / 2)
         terms["perspective"] = float(np.hypot(*sh))
     else:
         terms["perspective"] = float("nan")
-    lens = [_summary(_angles(data, gated, camera, normal, k_scale=1 + s * camera.k1_err))["value"] for s in (1, -1)]
+    lens = [
+        _summary(_angles(data, gated, camera, normal, k_scale=1 + s * camera.k1_err, lit=lit))["value"] for s in (1, -1)
+    ]
     terms["lens"] = abs(lens[0] - lens[1]) / 2
     mod = [
-        _summary(_angles(data, gated, camera, normal, max_order=15))["value"],
-        _summary(_angles(data, gated, camera, normal, q_fixed=conical.Q_NOMINAL))["value"],
+        _summary(_angles(data, gated, camera, normal, max_order=15, lit=lit))["value"],
+        _summary(_angles(data, gated, camera, normal, q_fixed=conical.Q_NOMINAL, lit=lit))["value"],
     ]
     terms["row_model"] = float(max(abs(m - S["value"]) for m in mod))
     gv = []
-    for gw in GATES:
-        gv.append(_summary(_angles(data, strings.gate([d.trace for d in data], gw), camera, normal))["value"])
-    terms["string_tracer"] = float(np.ptp(gv) / 2)
-    # include-everything variant of the row's outlier screen (spots > 6 x robust rms off the row): reported next to
-    # the result and checked, not added to the budget (on 12-17 the screened spots are orders merged with the glare
-    # and false detections past the row's end, which break the fit rather than measure an error)
-    variants = {}
-    if any((~d.row.good).any() for d in data):
-        from dataclasses import replace
+    for gw in GATES if clicked is None else ():
+        gv.append(_summary(_angles(data, strings.gate([d.trace for d in sfr], gw), camera, normal, lit=lit))["value"])
+    if clicked is None:
+        terms["string_tracer"] = float(np.ptp(gv) / 2)
+    else:
+        terms["string clicked by hand (coarse)"] = _clicked_error_deg(clicked)
+    # the row's outlier screen (spots > 6 x robust rms off the row): its threshold is a choice, so 4x and 10x give a
+    # budget term (half the spread); the include-everything variant (screen off) is reported and checked, not added
+    # to the budget (on 12-17 the screened spots are orders merged with the glare and false detections past the
+    # row's end, which break the fit rather than measure an error: 50b +0.061 +- 0.109)
+    from dataclasses import replace
 
+    variants, screen = {}, [S["value"]]
+    if any((~d.row.good).any() for d in data):
+        for k in (4.0, 10.0):
+            dk = [replace(d, row=replace(d.row, good=_rescreen(d.row, k))) for d in data]
+            try:
+                screen.append(_summary(_angles(dk, gated, camera, normal, lit=lit))["value"])
+            except RuntimeError:
+                pass
         allspots = [replace(d, row=replace(d.row, good=np.ones_like(d.row.good))) for d in data]
         try:
-            variants["every spot kept (row screen off)"] = _summary(_angles(allspots, gated, camera, normal))["value"]
+            variants["every spot kept (row screen off)"] = _summary(_angles(allspots, gated, camera, normal, lit=lit))[
+                "value"
+            ]
         except RuntimeError:
             variants["every spot kept (row screen off)"] = float("nan")
+    terms["row_screen"] = float(np.ptp(screen) / 2)
     tot = float(np.sqrt(np.nansum(np.array(list(terms.values())) ** 2)))
     chord = _summary(base, "vs_chord")
     fits = [r["fit"] for r in base]
@@ -209,7 +355,17 @@ def analyse(data, camera, gate_px=GATES[1]) -> dict:
         q=float(np.mean([f.params[4] for f in fits])),
         R0_px=float(np.mean([f.params[1] for f in fits])),
     )
-    checks = _checks(data, base, S, geo, planes)
+    checks = _checks(data, base, S if split is None else dict(S, photo_sd=split["string_photo_sd"]), geo, planes)
+    if split is not None:
+        pc, split["pose"] = _pose_check(data, lit, S["value"])
+        checks = pc + checks
+        if len(lit) < 3:
+            checks.append(
+                (
+                    "warn",
+                    f"string error from only {len(lit)} lit frames (its scatter is poorly known): take 5 or more",
+                )
+            )
     for name, v in variants.items():
         dv = v - S["value"]
         checks.append(
@@ -228,12 +384,13 @@ def analyse(data, camera, gate_px=GATES[1]) -> dict:
         string_vs_wire_normal_deg=S["value"],
         error_deg=tot,
         terms_deg=terms,
-        per_photo_deg=dict(zip([d.name for d in data], S["per_photo"])),
+        per_photo_deg=(dict(zip([d.name for d in data], S["per_photo"])) if split is None else split["per_lit_photo"]),
         channels_deg=S["channels"],
         vs_same_span_chord_deg=chord["value"],
         geometry=geo,
         checks=checks,
         variants_deg=variants,
+        split=split,
         sign="counterclockwise from the wire normal to the string, as seen from the camera (facing the screen)",
         _base=base,
         _normal=normal,
@@ -312,12 +469,11 @@ def _checks(data, base, S, geo, planes):
     return out
 
 
-def analyse_row(data, camera) -> dict:
+def analyse_row(data, camera, normal=None) -> dict:
     """A burst with no string (row only: the checklist's string-removed frames, or a row check): per photo the
     wire-normal direction in the face-on view and the beam tilt psi, with the burst mean and its errors."""
     planes = [d.plane for d in data if d.plane is not None]
-    normal = None
-    if planes:
+    if normal is None and planes:
         normal = np.array([p.normal for p in planes]).mean(0)
         normal /= np.linalg.norm(normal)
     rows = _angles(data, [{} for _ in data], camera, normal)
@@ -357,17 +513,98 @@ def analyse_row(data, camera) -> dict:
     return out
 
 
-def measure_burst(paths, marks, camera, laser="green", log=print) -> tuple[dict, list]:
-    """Everything for one burst. Returns (result dict, extracted photo data)."""
+def typed_plane(tilt_deg, err_deg) -> rectify.Plane:
+    """Fallback when no square is in view: the camera's tilt off square typed in (the two angles `spectrotation
+    check` prints, from an earlier photo of this pose or measured otherwise), with its error."""
+    a, b = np.radians(tilt_deg)
+    n = np.array([np.tan(a), np.tan(b), -1.0])
+    n /= np.linalg.norm(n)
+    e = np.radians(err_deg)
+    return rectify.Plane(normal=n, normal_err=np.array([e, e]), tilt_deg=tuple(tilt_deg), notes=["typed by hand"])
+
+
+def _fallbacks(res, clicked, typed):
+    if typed is not None:
+        res["terms_deg"]["perspective (typed tilt)"] = res["terms_deg"].pop("perspective")
+        res["checks"].insert(
+            0, ("warn", "camera tilt typed by hand (%.1f / %.1f deg): its error is the typed one" % typed.tilt_deg)
+        )
+    if clicked is not None:
+        res["checks"].insert(
+            0, ("warn", f"string clicked by hand ({len(clicked)} points), not traced: a coarse fallback")
+        )
+    res["fallbacks"] = dict(
+        string_clicked=clicked is not None, tilt_typed=list(typed.tilt_deg) if typed is not None else None
+    )
+    return res
+
+
+def string_pull(rows_with, rows_without, camera, normal) -> tuple:
+    """The checklist's string-removed frames: the wire normal's direction with the string on the screen vs with it
+    removed (same camera pose, same face-on view). A string that pulls the spot centroids turns the row."""
+    a = analyse_row(rows_with, camera, normal)
+    b = analyse_row(rows_without, camera, normal)
+    d = a["wire_normal_image_angle_deg"] - b["wire_normal_image_angle_deg"]
+    e = float(np.hypot(a["terms_deg"]["photos"], b["terms_deg"]["photos"]))  # speckle is common to both: left out
+    lvl = "ok" if abs(d) < max(3 * e, 0.001) else "warn"
+    msg = f"row with the string vs without it: {d:+.4f} +- {e:.4f} deg" + (
+        "" if lvl == "ok" else ": the string pulls the spots; hang it further from the row"
+    )
+    return (lvl, msg), dict(difference_deg=d, error_deg=e, without_photos=[x.name for x in rows_without])
+
+
+def measure_burst(
+    paths, marks, camera, laser="green", log=print, row_paths=None, tilt=None, nostring_paths=None
+) -> tuple[dict, list]:
+    """Everything for one burst. Returns (result dict, extracted photo data). `row_paths`: a split burst, with the
+    row from these (dark) frames and the string and the square from `paths` (the lit frames). `tilt`: fallback
+    ((tilt_x_deg, tilt_y_deg), err_deg) when no square is in view. Marks with `string_points` and no `string`: the
+    clicked points stand in for the tracer."""
     marks = marks if isinstance(marks, Marks) else Marks.load(marks)
     camera = load_camera(camera)
     paths = [Path(p) for p in paths]
+    clicked = marks.string_points if (marks.string_points and not marks.string) else None
+    typed = typed_plane(*tilt) if tilt is not None else None
+    if typed is not None and marks.rectangles:
+        log("  a square is marked but the typed tilt is used, as asked")
+        marks = Marks(**{**marks.__dict__, "rectangles": []})
+    if row_paths:
+        row_paths = [Path(p) for p in row_paths]
+        log(f"{len(row_paths)} dark frames (row), {len(paths)} lit frames (string, square)")
+        dark, lit = extract_split(row_paths, paths, marks, camera, laser, log)
+        for d in lit:
+            d.plane = typed or d.plane
+        res = _fallbacks(analyse(dark, camera, lit=lit, clicked=clicked), clicked, typed)
+        res["photos"] = [d.name for d in dark]  # the row frames (the figure's left panel shows one of them)
+        res["lit_photos"] = [d.name for d in lit]
+        res["mode"] = "split: row from dark frames, string and square from lit frames"
+        res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name)
+        _nostring(res, dark, nostring_paths, marks, camera, laser, log)
+        return res, (dark, lit)
     log(f"{len(paths)} photos")
     data = extract(paths, marks, camera, laser, log)
-    res = analyse(data, camera) if marks.string else analyse_row(data, camera)
+    for d in data:
+        d.plane = typed or d.plane
+    if marks.string or clicked is not None:
+        res = _fallbacks(analyse(data, camera, clicked=clicked), clicked, typed)
+    else:
+        res = analyse_row(data, camera)
     res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name)
     res["photos"] = [d.name for d in data]
+    res["mode"] = "same photos: row and string in every photo" if "split" in res else "row only"
+    if "split" in res:
+        _nostring(res, data, nostring_paths, marks, camera, laser, log)
     return res, data
+
+
+def _nostring(res, rows_with, nostring_paths, marks, camera, laser, log):
+    if not nostring_paths:
+        return
+    log(f"{len(nostring_paths)} frames with the string removed")
+    bare = Marks(**{**marks.__dict__, "string": [], "string_points": [], "rectangles": []})
+    without = extract([Path(p) for p in nostring_paths], bare, camera, laser, log)
+    chk, res["string_pull"] = string_pull(rows_with, without, camera, res["_normal"])
+    res["checks"].append(chk)
 
 
 def quick_check(photo, marks, camera, laser="green", overlay=None) -> list:

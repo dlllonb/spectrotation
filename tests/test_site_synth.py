@@ -2,6 +2,7 @@
 with the FARO points -> wires vs gravity and vs the SMRs. Checks values AND signs."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -146,3 +147,116 @@ def test_lens_from_straight_lines():
     r = fit_lens(lines, size, 4000)
     assert abs(r["k1"] - 0.04) < 4 * r["k1_err_abs"] < 0.002
     assert r["rms_after_px"] < 0.2 < r["rms_before_px"]
+
+
+@pytest.fixture(scope="module")
+def split(tmp_path_factory):
+    out = tmp_path_factory.mktemp("split")
+    truth = synth.make_burst(out, n_photos=3, seed=5, n_dark=5)
+    res, _ = burst.measure_burst(
+        [out / p for p in truth["photos"]],
+        out / "marks.json",
+        out / "camera.json",
+        log=lambda *a: None,
+        row_paths=[out / p for p in truth["dark_photos"]],
+    )
+    return truth, res
+
+
+def test_split_burst(split):
+    """Dark frames for the row, lit frames for the string and the square (the site checklist's burst)."""
+    truth, res = split
+    assert res["string_vs_wire_normal_deg"] == pytest.approx(truth["delta_deg"], abs=0.002)
+    assert res["split"]["pose"]["glare_shift_px"] < 0.5
+    assert res["checks"][0][0] == "ok" and "pose" in res["checks"][0][1]
+    assert len(res["split"]["per_lit_photo"]) == len(truth["photos"])
+
+
+def test_split_burst_camera_turned(tmp_path):
+    """The camera turned 0.02 deg between the dark and the lit frames: flagged bad, and the turn is measured."""
+    truth = synth.make_burst(tmp_path, n_photos=2, seed=6, n_dark=3, bump=(0, 0, 0.02))
+    res, _ = burst.measure_burst(
+        [tmp_path / p for p in truth["photos"]],
+        tmp_path / "marks.json",
+        tmp_path / "camera.json",
+        log=lambda *a: None,
+        row_paths=[tmp_path / p for p in truth["dark_photos"]],
+    )
+    assert res["checks"][0][0] == "bad"
+    assert abs(res["split"]["pose"]["turn_deg"]) == pytest.approx(0.02, abs=0.003)
+    assert res["split"]["pose"]["corrected_deg"] == pytest.approx(truth["delta_deg"], abs=0.003)
+
+
+def test_string_clicked_by_hand(site):
+    """Fallback: points clicked along the string (1 px scatter) instead of the tracer."""
+    out, truth, _ = site
+    sc_ = synth.Scene()
+    sc = sc_.build()
+    rng = np.random.default_rng(1)
+    f = np.linspace(0.25, 0.75, 8)[:, None]
+    pts = sc_.project(sc, sc["string"][0] * (1 - f) + sc["string"][1] * f) + rng.normal(0, 1.0, (8, 2))
+    m = burst.Marks.load(out / "marks.json")
+    m.string, m.string_points = [], pts.round(1).tolist()
+    res, _ = burst.measure_burst([out / p for p in truth["photos"]], m, out / "camera.json", log=lambda *a: None)
+    e = res["terms_deg"]["string clicked by hand (coarse)"]
+    assert 0.002 < e < 0.1
+    assert res["string_vs_wire_normal_deg"] == pytest.approx(truth["delta_deg"], abs=3 * res["error_deg"])
+    assert res["fallbacks"]["string_clicked"]
+
+
+def test_typed_tilt(site):
+    """Fallback: no square, the camera tilt typed in with its error."""
+    out, truth, res0 = site
+    tilt = tuple(round(v, 1) for v in res0["geometry"]["camera_tilt_deg"])
+    res, _ = burst.measure_burst(
+        [out / p for p in truth["photos"]],
+        out / "marks.json",
+        out / "camera.json",
+        log=lambda *a: None,
+        tilt=(tilt, 0.3),
+    )
+    assert "perspective (typed tilt)" in res["terms_deg"]
+    assert res["string_vs_wire_normal_deg"] == pytest.approx(truth["delta_deg"], abs=0.003)
+
+
+def test_lens_follows_one_edge():
+    """Two parallel edges 8 px apart whose strengths swap along the line (a window's glass and its frame):
+    each segment alone can lock onto either; the followed line stays on one, and the lens fit straightens it."""
+    from spectrotation.camera import Camera
+    from spectrotation.io import Photo
+    from spectrotation.lens import fit_lens, line_points
+
+    size, cam = (2400, 3600), Camera(f_px=4000, k1=0.04)
+    yy, xx = np.mgrid[0:3600, 150:650].astype(float)
+    xn = cam.undistort(np.c_[xx.ravel(), yy.ravel()], size)
+    u = xn[:, 0] * 4000 + 1200  # undistorted px
+    v = xn[:, 1] * 4000 + 1800
+    w = (np.abs(v - 1800) > 500).astype(float)  # the first edge is stronger except in the middle third
+    img = 40 + (90 + 60 * w) * (u > 420) + (40 + 110 * (1 - w)) * (u > 428)
+    rgb = np.zeros((3600, 2400, 3), np.float32)
+    rgb[:, 150:650] = (img.reshape(xx.shape) + np.random.default_rng(0).normal(0, 1.0, xx.shape))[..., None]
+    ph = Photo(path=Path("synthetic.png"), rgb=rgb, scale=(1.0, 1.0))
+    x0 = (420 - 1200) / 4000
+    ends = cam.distort(np.array([[x0, -0.38], [x0, 0.38]]), size)
+    P_follow = line_points(ph, ends[0], ends[1])
+    P_free = line_points(ph, ends[0], ends[1], follow=0)
+    r = fit_lens([P_follow, P_follow[::2]], size, 4000)  # one line: straightness only (k1 poorly fixed)
+    assert r["rms_after_px"] < 0.3
+    resid = lambda P: np.std(np.polyval(np.polyfit(P[:, 1], P[:, 0], 3), P[:, 1]) - P[:, 0])  # noqa: E731
+    assert resid(P_follow) < 0.3 < resid(P_free)
+
+
+def test_string_removed_frames(tmp_path):
+    """The checklist's string-removed frames: the row with and without the string agree (the synthetic string does
+    not touch the spots), and the comparison is reported as a check."""
+    truth = synth.make_burst(tmp_path, n_photos=3, seed=7, n_nostring=3)
+    res, _ = burst.measure_burst(
+        [tmp_path / p for p in truth["photos"]],
+        tmp_path / "marks.json",
+        tmp_path / "camera.json",
+        log=lambda *a: None,
+        nostring_paths=[tmp_path / p for p in truth["nostring_photos"]],
+    )
+    sp = res["string_pull"]
+    assert abs(sp["difference_deg"]) < max(3 * sp["error_deg"], 0.001)
+    assert res["checks"][-1][0] == "ok" and "without it" in res["checks"][-1][1]
