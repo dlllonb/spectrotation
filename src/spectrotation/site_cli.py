@@ -175,7 +175,7 @@ def cmd_wires(a):
         string_ends_mm=[list(e) for e in ends],
         smr_mm=[list(p) for p in smr],
         string_side=geo.get("string_side", 0),  # +1 right of the row as seen in the upright photo, -1 left, 0 unknown
-        camera_id=f"{cam.get('name', '')} {cam.get('f_px', 0):.0f}",
+        camera_id=f"{cam.get('name', '')} {cam.get('f_px', 0):.0f} {cam.get('body') or ''}".strip(),
         glare_px=geo.get("glare_px"),
         point_err_mm=summary_point_errs,
     )
@@ -191,6 +191,11 @@ def cmd_wires(a):
             "FARO points": w["errors_deg"][key]["faro_points"],
         }
         est = _est(a.estimates, est0)
+        if "SMR seating" in est and all(pts[n].n >= 2 for n in a.smrs):
+            # each SMR re-seated and shot several times: the seating scatter is in the SMR points' errors (scatter /
+            # sqrt n), so the estimate would count it twice
+            est.pop("SMR seating")
+            print("  SMR seating: measured from the repeated SMR shots (the estimate is not added)")
         terms.update({f"{k} (estimate)": v for k, v in est.items()})
         tot = float(np.sqrt(sum(v**2 for v in terms.values())))
         summary[key.replace("_deg", "_budget")] = dict(terms=terms, total=tot)
@@ -258,16 +263,31 @@ def _shares(rows) -> dict:
     same = lambda k: np.array([[float(r[k] == q[k]) for q in rows] for r in rows])  # noqa: E731
     cam = same("camera")
 
-    def pose(r, q):
+    def near(r, q):
         return r["camera"] == q["camera"] and (
             r["file"] == q["file"]
             or (r["glare"] is not None and q["glare"] is not None and np.linalg.norm(r["glare"] - q["glare"]) < 5.0)
         )
 
+    # one camera pose = the bursts linked by "same camera, zero order within 5 px", taken as connected groups (a
+    # camera creeping 3 px per hang is one pose throughout; pairwise links alone would not give a valid covariance)
+    group = list(range(n))
+
+    def root(i):
+        while group[i] != i:
+            i = group[i]
+        return i
+
+    for i in range(n):
+        for j in range(i):
+            if near(rows[i], rows[j]):
+                group[root(i)] = root(j)
+    pose_of = [root(i) for i in range(n)]
+
     side = np.array([r["side"] for r in rows], float)
     return dict(
         burst=np.eye(n),
-        speckle=np.array([[float(pose(r, q)) for q in rows] for r in rows]),
+        speckle=np.array([[float(pose_of[i] == pose_of[j]) for j in range(n)] for i in range(n)]),
         perspective=cam * np.outer(side, side),
         lens=cam,
         row=np.ones((n, n)),
@@ -288,20 +308,36 @@ def _chi2(v, w, C):
 
 
 def _weights(R, sig, idx):
-    """Least-squares weights for the bursts idx. A shared error enters at its mean size over the bursts that share it
-    (and the perspective without its sign): with sizes that differ a little, a fully shared error would otherwise be
-    'cancelled' by weights of opposite sign (e.g. +4 and -3 on two bursts of one pose). Inverse-variance weights if any
-    weight still comes out negative."""
+    """Weights for the bursts idx: the least variance wᵀ Cw w with every weight >= 0 (summing to 1). Cw has each shared
+    error at its mean size over the bursts that share it, and the perspective without its sign: the weights neither
+    'cancel' a shared error by leaning on small differences in its size (e.g. +4 and -3 on two bursts of one pose) nor
+    rely on the perspective's sign model; the error of the mean then uses the true covariance."""
+    from scipy.optimize import minimize
+
     Cw = np.zeros((len(idx), len(idx)))
     for k, Rk in R.items():
         Rk = np.abs(Rk[np.ix_(idx, idx)])
         s = np.array([sig[k][i] for i in idx])
         sbar = Rk @ s / Rk.sum(1)
         Cw += Rk * np.outer(sbar, sbar)
-    wt = _inv(Cw) @ np.ones(len(idx))
-    if (wt < 0).any():
-        wt = 1 / np.diag(Cw)
-    return wt / wt.sum()
+    n = len(idx)
+    if n == 1:
+        return np.ones(1)
+    scale = np.trace(Cw) / n
+    A = Cw / scale
+    w0 = 1 / np.diag(A)
+    w0 /= w0.sum()
+    res = minimize(
+        lambda w: w @ A @ w,
+        w0,
+        jac=lambda w: 2 * A @ w,
+        bounds=[(0, 1)] * n,
+        constraints=[dict(type="eq", fun=lambda w: w.sum() - 1, jac=lambda w: np.ones(n))],
+        method="SLSQP",
+        options=dict(ftol=1e-14, maxiter=500),
+    )
+    w = np.clip(res.x, 0, None) if res.success else w0
+    return w / w.sum()
 
 
 def combine(files, key="theta_gravity_deg"):
@@ -316,6 +352,19 @@ def combine(files, key="theta_gravity_deg"):
     their errors (chi2 over all bursts, and between cameras on the same hang); if they do not, the error is scaled up
     by sqrt(chi2/ndf), never down. The site-plan estimates are the same for every burst and are added at the end."""
     rows = [_read_wires(f, key) for f in files]
+    seen = {}
+    for r in rows:
+        sig_key = json.dumps([r["value"], r["sig"], r["hang"], r["camera"]], sort_keys=True, default=str)
+        if sig_key in seen:
+            raise ValueError(f"{r['file']} and {seen[sig_key]} are the same burst: give each burst once")
+        seen[sig_key] = r["file"]
+    bkey = key.replace("_deg", "_budget")
+    ests = [{k: v_ for k, v_ in json.load(open(f))[bkey]["terms"].items() if "(estimate)" in k} for f in files]
+    if any(e != ests[0] for e in ests[1:]):
+        raise ValueError(
+            "the files carry different estimates (--estimates, or SMR seating measured in some only): run wires "
+            "on all of them the same way"
+        )
     v = np.array([r["value"] for r in rows])
     R = _shares(rows)
     Ck = {k: R[k] * np.outer(*[[r["sig"][k] for r in rows]] * 2) for k in R}
@@ -354,8 +403,7 @@ def combine(files, key="theta_gravity_deg"):
     terms = {k: t for k, t in terms.items() if t > 1e-9}  # parts that cancel or are absent
     if scale > 1:
         terms["scatter beyond the errors"] = float(np.sqrt(scale**2 - 1) * np.sqrt(var))
-    bud = json.load(open(files[0]))[key.replace("_deg", "_budget")]["terms"]
-    terms |= {k: v_ for k, v_ in bud.items() if "(estimate)" in k}
+    terms |= ests[0]
     total = float(np.sqrt(sum(t**2 for t in terms.values())))
     return dict(
         key=key,

@@ -1,17 +1,17 @@
 {
  "theta_gravity_deg": {
   "key": "theta_gravity_deg",
-  "mean_deg": 0.3009102823276591,
-  "error_deg": 0.003193630406957847,
-  "stat_deg": 0.0021677811642889008,
+  "mean_deg": 0.3009102823276593,
+  "error_deg": 0.003193630406959117,
+  "stat_deg": 0.0021677811642907725,
   "scale": 1.0,
-  "chi2": 0.0008750595452477162,
+  "chi2": 0.0008750595452316441,
   "ndf": 1,
-  "camera_chi2": 0.0008750595452477162,
+  "camera_chi2": 0.0008750595452316441,
   "camera_ndf": 1,
   "weights": {
-   "burst1/wires.json": 0.3980172891975626,
-   "burst2/wires.json": 0.6019827108024375
+   "burst1/wires.json": 0.3980172891565739,
+   "burst2/wires.json": 0.6019827108434261
   },
   "bursts": [
    {
@@ -19,14 +19,14 @@
     "label": "burst1",
     "hang": 1,
     "value_deg": 0.3009072978209941,
-    "error_deg": 0.002141205998048433
+    "error_deg": 0.0021412059980483542
    },
    {
     "file": "burst2/wires.json",
     "label": "burst2",
     "hang": 1,
     "value_deg": 0.3009122556156474,
-    "error_deg": 0.002187731229223907
+    "error_deg": 0.002187731229223815
    }
   ],
   "old_files": [],
@@ -37,19 +37,19 @@
      "burst2/wires.json"
     ],
     "label": "burst1 + burst2",
-    "value_deg": 0.3009102823276591,
-    "error_deg": 0.0021677811642889008,
+    "value_deg": 0.3009102823276593,
+    "error_deg": 0.0021677811642907725,
     "cameras": 2
    }
   ],
   "terms": {
-   "photos, each burst": 7.476552153202233e-05,
-   "speckle (per camera pose)": 2.772395643114269e-05,
-   "perspective (per camera)": 0.0020287745112620315,
-   "lens (per camera)": 0.0005674944510474995,
-   "row model and row screen": 9.375153772149931e-07,
-   "FARO string and screen points": 0.000504486822436684,
-   "FARO SMR points": 2.0805595690774236e-05,
+   "photos, each burst": 7.476552153201926e-05,
+   "speckle (per camera pose)": 2.7723956433029037e-05,
+   "perspective (per camera)": 0.002028774511264049,
+   "lens (per camera)": 0.0005674944510473518,
+   "row model and row screen": 9.375153772430916e-07,
+   "FARO string and screen points": 0.0005044868224366771,
+   "FARO SMR points": 2.0805595690750316e-05,
    "string sag (estimate)": 0.0015,
    "FARO level (estimate)": 0.001,
    "drift (estimate)": 0.001,
@@ -60,17 +60,17 @@
  },
  "theta_smr_deg": {
   "key": "theta_smr_deg",
-  "mean_deg": 0.30091028023356653,
-  "error_deg": 0.004804307586893197,
-  "stat_deg": 0.003961233569164981,
+  "mean_deg": 0.30091028023356714,
+  "error_deg": 0.0048043075868961106,
+  "stat_deg": 0.003961233569168515,
   "scale": 1.0,
-  "chi2": 0.0007821385923370456,
+  "chi2": 0.0007821385923475117,
   "ndf": 1,
-  "camera_chi2": 0.0007821385923370456,
+  "camera_chi2": 0.0007821385923475117,
   "camera_ndf": 1,
   "weights": {
-   "burst1/wires.json": 0.3980172892846905,
-   "burst2/wires.json": 0.6019827107153095
+   "burst1/wires.json": 0.3980172891625361,
+   "burst2/wires.json": 0.6019827108374639
   },
   "bursts": [
    {
@@ -78,14 +78,14 @@
     "label": "burst1",
     "hang": 1,
     "value_deg": 0.30090729572690195,
-    "error_deg": 0.003945029136055705
+    "error_deg": 0.003945029136055586
    },
    {
     "file": "burst2/wires.json",
     "label": "burst2",
     "hang": 1,
     "value_deg": 0.30091225352155526,
-    "error_deg": 0.003973485538558538
+    "error_deg": 0.003973485538558551
    }
   ],
   "old_files": [],
@@ -96,19 +96,19 @@
      "burst2/wires.json"
     ],
     "label": "burst1 + burst2",
-    "value_deg": 0.30091028023356653,
-    "error_deg": 0.003961233569164981,
+    "value_deg": 0.30091028023356714,
+    "error_deg": 0.003961233569168515,
     "cameras": 2
    }
   ],
   "terms": {
-   "photos, each burst": 7.908212172257957e-05,
-   "speckle (per camera pose)": 2.9324603799801298e-05,
-   "perspective (per camera)": 0.0021459061551283654,
-   "lens (per camera)": 0.0006002588403723683,
-   "row model and row screen": 9.916429880232191e-07,
-   "FARO string and screen points": 0.0005166938884036093,
-   "FARO SMR points": 0.0032329645861628206,
+   "photos, each burst": 7.908212172257779e-05,
+   "speckle (per camera pose)": 2.9324603805751725e-05,
+   "perspective (per camera)": 0.0021459061551349417,
+   "lens (per camera)": 0.0006002588403719627,
+   "row model and row screen": 9.9164298811191e-07,
+   "FARO string and screen points": 0.0005166938884036753,
+   "FARO SMR points": 0.0032329645861627954,
    "string sag (estimate)": 0.0015,
    "drift (estimate)": 0.001,
    "screen flatness (estimate)": 0.0008,

@@ -232,7 +232,7 @@ def test_combine_two_cameras_and_repeated_bursts(tmp_path):
     same = combine(
         [
             _wires_file(tmp_path / "e.json", 0.300, ends, parts=parts),
-            _wires_file(tmp_path / "f.json", 0.300, ends, parts=parts),
+            _wires_file(tmp_path / "f.json", 0.3002, ends, parts=parts),
         ]
     )
     assert same["terms"]["perspective (per camera)"] == pytest.approx(0.001)
@@ -248,6 +248,42 @@ def test_combine_two_cameras_and_repeated_bursts(tmp_path):
     )
     assert all(0 < w < 1 for w in near["weights"].values())
     assert near["terms"]["perspective (per camera)"] == pytest.approx(0.001025, rel=1e-3)
+
+
+def test_combine_pose_groups_and_refusals(tmp_path):
+    """A camera creeping 3 px per hang is one pose throughout (the covariance stays valid, chi2 >= 0); the same burst
+    given twice, or files with different estimates, are refused."""
+    from spectrotation.site_cli import combine
+
+    parts = dict(burst=1e-4, speckle=0.0016, perspective=0.0, lens=0.0, row=0.0)
+    hangs = [[[0, k, 0], [4000, k, 10]] for k in range(5)]
+    rng = np.random.default_rng(0)
+    files = [
+        _wires_file(tmp_path / f"p{k}.json", 0.3 + rng.normal(0, 3e-4), hangs[k], glare=(100 + 3 * k, 200), parts=parts)
+        for k in range(5)
+    ]
+    c = combine(files)
+    assert c["terms"]["speckle (per camera pose)"] == pytest.approx(0.0016)
+    assert c["chi2"] >= 0
+    with pytest.raises(ValueError, match="same burst"):
+        combine([files[0], files[0]])
+    w = json.loads(files[1].read_text())
+    w["theta_gravity_budget"]["terms"] = {"string sag (estimate)": 0.001}
+    files[1].write_text(json.dumps(w))
+    with pytest.raises(ValueError, match="different estimates"):
+        combine(files)
+
+
+def test_smr_line_vertical_pair_is_stable(site):
+    """The SMR reference line taken from a vertical pair: no 180 deg flips, and a small Monte Carlo error."""
+    out, truth, res = site
+    pts = faro.read_points(out / "faro.csv")
+    smr = [pts[f"grid{i}"].xyz for i in (2, 3, 4, 1)]  # grid2 - grid3 is vertical in the synthetic scene
+    ends = [pts["string_low"].xyz, pts["string_high"].xyz]
+    screen = [pts[f"screen{i}"].xyz for i in range(1, 5)] + ends
+    w = faro.wires_with_errors(ends, screen, smr, res["string_vs_wire_normal_deg"], 0.002, point_errs=None)
+    assert -90 < w["theta_smr_deg"] <= 90
+    assert w["errors_deg"]["theta_smr_deg"]["faro_points"] < 0.05
 
 
 def test_combine_one_burst_is_its_own_budget(tmp_path):

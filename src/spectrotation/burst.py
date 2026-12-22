@@ -17,7 +17,7 @@ import numpy as np
 
 from . import conical, rectify, strings
 from .camera import Camera, load_camera
-from .io import load
+from .io import body_serial, load
 from .row import measure_row
 
 GATES = (1.5, 2.5, 4.0)  # gate widths (px) for the tracer term; the middle one is the baseline
@@ -733,7 +733,7 @@ def measure_burst(
         res["photos"] = [d.name for d in dark]  # the row frames (the figure's left panel shows one of them)
         res["lit_photos"] = [d.name for d in lit]
         res["mode"] = "split: row from dark frames, string and square from lit frames"
-        res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name)
+        res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name, body=body_serial(paths[0]))
         _nostring(res, dark, nostring_paths, marks, camera, laser, log)
         return res, (dark, lit)
     log(f"{len(paths)} photos")
@@ -752,7 +752,7 @@ def measure_burst(
         res = analyse_row(data, camera, planes=sq)
     if sq:
         res["square_photos"] = [Path(p).name for p in square_paths]
-    res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name)
+    res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name, body=body_serial(paths[0]))
     res["photos"] = [d.name for d in data]
     res["mode"] = "same photos: row and string in every photo" if "split" in res else "row only"
     if "split" in res:

@@ -79,6 +79,19 @@ def load(path, full_size: tuple[int, int] | None = None) -> Photo:
 RAW_SUFFIXES = {".cr3", ".cr2", ".nef", ".arw", ".dng", ".raf", ".orf", ".rw2"}
 
 
+def body_serial(path) -> str | None:
+    """A short hash of the camera body's serial number from the EXIF (tells two cameras of one model apart without
+    writing the serial itself into the results); None if not there."""
+    import hashlib
+
+    try:
+        with Image.open(path) as im:
+            s = str(im.getexif().get_ifd(0x8769).get(0xA431) or "").strip()
+    except Exception:  # raw files and photos without EXIF
+        return None
+    return hashlib.sha256(s.encode()).hexdigest()[:8] if s else None
+
+
 def _load_raw(path: Path, full_size=None) -> Photo:
     """A camera raw file, developed without in-camera sharpening, noise reduction, lens correction or compression:
     camera white balance, no auto brightness, the standard tone curve, on the same 0-255 scale as a JPEG (raw

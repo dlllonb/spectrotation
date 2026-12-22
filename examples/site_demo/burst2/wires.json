@@ -20,29 +20,29 @@
   "screen_normal_vs_horizontal_deg": 0.5000002093234109,
   "errors_deg": {
    "theta_gravity_deg": {
-    "faro_points": 0.0005049156630828716,
-    "faro_string_screen": 0.0004990617342841817,
-    "faro_smr": 2.0581859750096614e-05,
-    "photos": 0.002128668152741317,
+    "faro_points": 0.0005049156630829166,
+    "faro_string_screen": 0.0004990617342843149,
+    "faro_smr": 2.058185975006487e-05,
+    "photos": 0.0021286681527412123,
     "photos_parts": {
-     "burst": 9.636278828338362e-05,
-     "speckle": 4.6054406436668104e-05,
-     "perspective": 0.0020491800781003004,
-     "lens": 0.0005662868978993431,
-     "row": 1.210768984720894e-06
+     "burst": 9.636278828337889e-05,
+     "speckle": 4.605440643666584e-05,
+     "perspective": 0.0020491800781001993,
+     "lens": 0.0005662868978993153,
+     "row": 1.2107689847208346e-06
     }
    },
    "theta_smr_deg": {
-    "faro_points": 0.0032739933704961444,
-    "faro_string_screen": 0.0005022126401587087,
-    "faro_smr": 0.0031423551098693834,
-    "photos": 0.002251567173122119,
+    "faro_points": 0.003273993370496166,
+    "faro_string_screen": 0.0005022126401587835,
+    "faro_smr": 0.003142355109869404,
+    "photos": 0.002251567173122109,
     "photos_parts": {
-     "burst": 0.00010192631036921888,
-     "speckle": 4.871336548014172e-05,
-     "perspective": 0.002167489840877583,
-     "lens": 0.0005989815689389253,
-     "row": 1.2806729394251663e-06
+     "burst": 0.00010192631036921843,
+     "speckle": 4.871336548014151e-05,
+     "perspective": 0.0021674898408775736,
+     "lens": 0.0005989815689389227,
+     "row": 1.2806729394251606e-06
     }
    }
   }
@@ -108,8 +108,8 @@
  },
  "theta_gravity_budget": {
   "terms": {
-   "string vs wire normal (all photo terms)": 0.002128668152741317,
-   "FARO points": 0.0005049156630828716,
+   "string vs wire normal (all photo terms)": 0.0021286681527412123,
+   "FARO points": 0.0005049156630829166,
    "string sag (estimate)": 0.0015,
    "FARO level (estimate)": 0.001,
    "drift (estimate)": 0.001,
@@ -117,12 +117,12 @@
    "beam vs rotation axis (estimate)": 0.0006,
    "string standoff (estimate)": 0.0005
   },
-  "total": 0.0032072056266041855
+  "total": 0.003207205626604123
  },
  "theta_smr_budget": {
   "terms": {
-   "string vs wire normal (all photo terms)": 0.002251567173122119,
-   "FARO points": 0.0032739933704961444,
+   "string vs wire normal (all photo terms)": 0.002251567173122109,
+   "FARO points": 0.003273993370496166,
    "string sag (estimate)": 0.0015,
    "drift (estimate)": 0.001,
    "screen flatness (estimate)": 0.0008,
@@ -130,7 +130,7 @@
    "string standoff (estimate)": 0.0005,
    "SMR seating (estimate)": 0.0017
   },
-  "total": 0.004814414536071217
+  "total": 0.004814414536071228
  },
  "beam_spot_check": {
   "r1_mm": 4305.7615425740905,

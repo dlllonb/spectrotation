@@ -9,8 +9,8 @@ direction turned back by delta about the screen normal; the wires are perpendicu
     u_wn = rot(n_screen, -delta) u_string,    w = u_wn x n_grid.
 Angles are reported as seen looking along the beam (from the grid toward the screen), counterclockwise positive:
   - theta_gravity: the wires' angle above horizontal (the right-hand end higher is positive);
-  - theta_smr: the wires' angle from the line SMR a - SMR b, both projected into the grid plane (the line taken
-    pointing to the right looking along the beam, so the order of the two SMRs does not matter).
+  - theta_smr: the wires' angle from the line SMR a - SMR b, both projected into the grid plane, as a line: in
+    (-90, 90] deg, whatever the order of the two SMRs and however the pair is oriented.
 """
 
 from __future__ import annotations
@@ -115,7 +115,7 @@ def wires(string_ends, screen_pts, smr_pts, delta_deg, smr_pair=(0, 1)) -> dict:
     a, b = smr_pair
     ref = S[b] - S[a]
     ref = _unit(ref - (ref @ n_grid) * n_grid)
-    if ref @ right < 0:  # a line: taken pointing right, like the wires
+    if ref @ w < 0:  # a line: taken along the wires' sense, so the angle between the two lines is within 90 deg
         ref = -ref
     return dict(
         theta_gravity_deg=_signed(right, w, view),
@@ -149,9 +149,10 @@ def wires_with_errors(
     rng = np.random.default_rng(seed)
     keys = ("theta_gravity_deg", "theta_smr_deg")
 
-    def spread(fn):
+    def spread(fn):  # about the base value, modulo 180 deg (angles between lines)
         v = np.array([[fn()[k] for k in keys] for _ in range(n_mc)])
-        return dict(zip(keys, v.std(0).tolist()))
+        d = (v - np.array([base[k] for k in keys]) + 90.0) % 180.0 - 90.0
+        return dict(zip(keys, d.std(0).tolist()))
 
     E, P, S = (np.asarray(x, float) for x in (string_ends, screen_pts, smr_pts))
     same = [

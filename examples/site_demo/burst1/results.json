@@ -89,7 +89,8 @@
   "f_px": 4000.0,
   "k1": 0.04,
   "k2": 0.0,
-  "name": "synthetic"
+  "name": "synthetic",
+  "body": null
  },
  "photos": [
   "SYN_0001",

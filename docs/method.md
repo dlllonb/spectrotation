@@ -66,11 +66,15 @@ w     = u_wn × n_grid                        wire direction (n_grid from the SM
 
 ## Combining (`combine`)
 Each burst's error is split by what it is shared with: the burst alone (photos, colour channels, string tracer, camera
-pose in split bursts); its camera pose (speckle; same camera, zero order within 5 px); its camera (lens; perspective,
+pose in split bursts); its camera pose (speckle; same camera, zero order within 5 px of another burst of the pose);
+its camera (preset and body, from the EXIF serial; lens; perspective,
 signed by the side of the row the string is on, as seen in the upright photo); every burst (row model, row screen);
 its hang (FARO string and screen points); the SMR points (when the hangs share them). The covariance between bursts
-follows, and the mean is weighted by it (the weights do not lean on the perspective's sign; the error does, so the
-perspective cancels only as far as the sides balance). Each part's share of the error is listed. χ² over all bursts,
+follows. The weights are the least-variance ones with every weight ≥ 0, found with each shared error at its mean
+size and the perspective unsigned (so they neither cancel a shared error by opposite-sign weights nor lean on the sign
+model); the error of the mean uses the true covariance, so the perspective cancels only as far as the sides balance.
+The same burst given twice, or files with different estimates, are refused. The 5 px pose rule is an assumption:
+the speckle is taken to change when the camera is moved by a few cm, as on 12-17 (50c-e). Each part's share of the error is listed. χ² over all bursts,
 and between cameras on one hang, tests the errors; if χ²/ndf > 1 the error is scaled up by √(χ²/ndf), never down. The
 site-plan estimates are the same for every burst and are added once.
 
