@@ -187,6 +187,19 @@ def test_split_burst_camera_turned(tmp_path):
     assert res["split"]["pose"]["corrected_deg"] == pytest.approx(truth["delta_deg"], abs=0.003)
 
 
+def test_square_from_other_frames(tmp_path):
+    """The square measured in separate frames (`--square-photos`) gives the same perspective as in the photos."""
+    truth = synth.make_burst(tmp_path, n_photos=3, seed=8)
+    ph = [tmp_path / p for p in truth["photos"]]
+    kw = dict(log=lambda *a: None)
+    res, _ = burst.measure_burst(ph, tmp_path / "marks.json", tmp_path / "camera.json", **kw)
+    res2, data = burst.measure_burst(ph, tmp_path / "marks.json", tmp_path / "camera.json", square_paths=ph[:2], **kw)
+    assert all(d.plane is None for d in data)  # not looked for in the photos
+    assert res2["square_photos"] == [p.name for p in ph[:2]]
+    assert res2["string_vs_wire_normal_deg"] == pytest.approx(res["string_vs_wire_normal_deg"], abs=3e-4)
+    assert res2["string_vs_wire_normal_deg"] == pytest.approx(truth["delta_deg"], abs=0.003)
+
+
 def test_string_clicked_by_hand(site):
     """Fallback: points clicked along the string (1 px scatter) instead of the tracer."""
     out, truth, _ = site

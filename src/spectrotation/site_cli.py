@@ -75,6 +75,7 @@ def cmd_string(a):
         row_paths=a.row_photos,
         tilt=tilt,
         nostring_paths=a.no_string_photos,
+        square_paths=a.square_photos,
     )
     print()
     for lvl, msg in res["checks"]:
@@ -364,6 +365,11 @@ def register(sub):
     s.add_argument("photos", nargs="+", help="the photos (with --row-photos: the lit frames, string and square)")
     s.add_argument(
         "--row-photos", nargs="+", help="dark frames for the row, when the string is in separate (lit) frames"
+    )
+    s.add_argument(
+        "--square-photos",
+        nargs="+",
+        help="frames with the lights on (same pose) for the square, when it does not show in the photos",
     )
     s.add_argument(
         "--tilt-deg",

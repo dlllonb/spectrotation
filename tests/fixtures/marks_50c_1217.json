@@ -1,0 +1,34 @@
+{
+ "photo": "IMG_8107.JPG",
+ "zero_order": [
+  2750.6,
+  2908.3
+ ],
+ "row_point": [
+  2666.1,
+  498.0
+ ],
+ "string": [],
+ "rectangles": [
+  [
+   [
+    1376,
+    3392
+   ],
+   [
+    2334,
+    3440
+   ],
+   [
+    2356,
+    4520
+   ],
+   [
+    1376,
+    4524
+   ]
+  ]
+ ],
+ "rectangle_tolerance_deg": 0.03,
+ "_source": "written from challenge_1218 s02_row / s24 windows by FINAL/package_work/mk_marks_1217.py; window glass corners read by eye from gridded crops (look_windows2.py), refined by the package"
+}

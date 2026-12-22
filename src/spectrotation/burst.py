@@ -259,16 +259,16 @@ def _rescreen(rw, k):
     return np.abs(r) < max(k * rr, 1.0)
 
 
-def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None) -> dict:
+def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None) -> dict:
     """Baseline value, the error budget from the photos, and the checks. `lit`: the lit frames of a split burst
     (`data` then holds the dark frames, for the row only). `clicked`: points clicked along the string, used in
-    place of the tracer (a coarse fallback)."""
+    place of the tracer (a coarse fallback). `planes`: the square measured in other frames (lit, same pose)."""
     sfr = lit if lit is not None else data  # the frames with the string and the square
     if clicked is not None:
         gated = [{"G": np.asarray(clicked, float)} for _ in sfr]
     else:
         gated = strings.gate([d.trace for d in sfr], gate_px)
-    planes = [d.plane for d in sfr if d.plane is not None]
+    planes = planes or [d.plane for d in sfr if d.plane is not None]
     if planes:
         N = np.array([p.normal for p in planes])
         normal = N.mean(0)
@@ -489,10 +489,10 @@ def _checks(data, base, S, geo, planes):
     return out
 
 
-def analyse_row(data, camera, normal=None) -> dict:
+def analyse_row(data, camera, normal=None, planes=None) -> dict:
     """A burst with no string (row only: the checklist's string-removed frames, or a row check): per photo the
     wire-normal direction in the face-on view and the beam tilt psi, with the burst mean and its errors."""
-    planes = [d.plane for d in data if d.plane is not None]
+    planes = planes or [d.plane for d in data if d.plane is not None]
     if normal is None and planes:
         normal = np.array([p.normal for p in planes]).mean(0)
         normal /= np.linalg.norm(normal)
@@ -586,13 +586,26 @@ def string_pull(rows_with, rows_without, camera, normal) -> tuple:
     return (lvl, msg), dict(difference_deg=d, error_deg=e, without_photos=[x.name for x in rows_without])
 
 
+def square_planes(paths, marks: Marks, camera: Camera, log=print) -> list:
+    """The square alone, from frames taken with the lights on at the same pose (`string --square-photos`)."""
+    out = []
+    for p in paths:
+        ph = load(p)
+        pl = rectify.plane_from_rectangles(ph, camera, marks.rectangles, marks.rectangle_tolerance_deg)
+        log(f"  {ph.name} (square): camera tilt {pl.tilt_deg[0]:+.1f} / {pl.tilt_deg[1]:+.1f} deg")
+        out.append(pl)
+        del ph
+    return out
+
+
 def measure_burst(
-    paths, marks, camera, laser="green", log=print, row_paths=None, tilt=None, nostring_paths=None
+    paths, marks, camera, laser="green", log=print, row_paths=None, tilt=None, nostring_paths=None, square_paths=None
 ) -> tuple[dict, list]:
     """Everything for one burst. Returns (result dict, extracted photo data). `row_paths`: a split burst, with the
     row from these (dark) frames and the string and the square from `paths` (the lit frames). `tilt`: fallback
     ((tilt_x_deg, tilt_y_deg), err_deg) when no square is in view. Marks with `string_points` and no `string`: the
-    clicked points stand in for the tracer."""
+    clicked points stand in for the tracer. `square_paths`: frames (lights on, same pose) used only for the square,
+    when the row and the string share the dark frames but the square does not show in them."""
     marks = marks if isinstance(marks, Marks) else Marks.load(marks)
     camera = load_camera(camera)
     paths = [Path(p) for p in paths]
@@ -602,6 +615,8 @@ def measure_burst(
         log("  a square is marked but the typed tilt is used, as asked")
         marks = Marks(**{**marks.__dict__, "rectangles": []})
     if row_paths:
+        if square_paths:
+            log("  --square-photos ignored: in a split burst the lit frames give the square")
         row_paths = [Path(p) for p in row_paths]
         log(f"{len(row_paths)} dark frames (row), {len(paths)} lit frames (string, square)")
         dark, lit = extract_split(row_paths, paths, marks, camera, laser, log)
@@ -615,13 +630,21 @@ def measure_burst(
         _nostring(res, dark, nostring_paths, marks, camera, laser, log)
         return res, (dark, lit)
     log(f"{len(paths)} photos")
+    sq = None
+    if square_paths and typed is None:
+        if not marks.rectangles:
+            raise ValueError("--square-photos needs the square's corners in the marks")
+        sq = square_planes([Path(p) for p in square_paths], marks, camera, log)
+        marks = Marks(**{**marks.__dict__, "rectangles": []})  # not looked for in the dark frames
     data = extract(paths, marks, camera, laser, log)
     for d in data:
         d.plane = typed or d.plane
     if marks.string or clicked is not None:
-        res = _fallbacks(analyse(data, camera, clicked=clicked), clicked, typed)
+        res = _fallbacks(analyse(data, camera, clicked=clicked, planes=sq), clicked, typed)
     else:
-        res = analyse_row(data, camera)
+        res = analyse_row(data, camera, planes=sq)
+    if sq:
+        res["square_photos"] = [Path(p).name for p in square_paths]
     res["camera"] = dict(f_px=camera.f_px, k1=camera.k1, k2=camera.k2, name=camera.name)
     res["photos"] = [d.name for d in data]
     res["mode"] = "same photos: row and string in every photo" if "split" in res else "row only"
