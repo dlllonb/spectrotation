@@ -77,6 +77,8 @@ def cmd_string(a):
         nostring_paths=a.no_string_photos,
         square_paths=a.square_photos,
     )
+    if a.camera_label and "camera" in res:
+        res["camera"]["body"] = a.camera_label
     print()
     for lvl, msg in res["checks"]:
         print(f"  [{lvl:4s}] {msg}")
@@ -191,11 +193,6 @@ def cmd_wires(a):
             "FARO points": w["errors_deg"][key]["faro_points"],
         }
         est = _est(a.estimates, est0)
-        if "SMR seating" in est and all(pts[n].n >= 2 for n in a.smrs):
-            # each SMR re-seated and shot several times: the seating scatter is in the SMR points' errors (scatter /
-            # sqrt n), so the estimate would count it twice
-            est.pop("SMR seating")
-            print("  SMR seating: measured from the repeated SMR shots (the estimate is not added)")
         terms.update({f"{k} (estimate)": v for k, v in est.items()})
         tot = float(np.sqrt(sum(v**2 for v in terms.values())))
         summary[key.replace("_deg", "_budget")] = dict(terms=terms, total=tot)
@@ -307,24 +304,16 @@ def _chi2(v, w, C):
     return float(r @ np.linalg.pinv(P @ C @ P.T, rcond=1e-10) @ r)
 
 
-def _weights(R, sig, idx):
-    """Weights for the bursts idx: the least variance wᵀ Cw w with every weight >= 0 (summing to 1). Cw has each shared
-    error at its mean size over the bursts that share it, and the perspective without its sign: the weights neither
-    'cancel' a shared error by leaning on small differences in its size (e.g. +4 and -3 on two bursts of one pose) nor
-    rely on the perspective's sign model; the error of the mean then uses the true covariance."""
+def _weights(C):
+    """The least-variance weights with every weight >= 0 (summing to 1) for the true covariance C. Non-negative
+    weights cannot 'cancel' a shared error by opposite signs (e.g. +4 and -3 on two bursts of one pose); they can use
+    the perspective's sign only by balancing the sides of the row, which is what alternating them is for."""
     from scipy.optimize import minimize
 
-    Cw = np.zeros((len(idx), len(idx)))
-    for k, Rk in R.items():
-        Rk = np.abs(Rk[np.ix_(idx, idx)])
-        s = np.array([sig[k][i] for i in idx])
-        sbar = Rk @ s / Rk.sum(1)
-        Cw += Rk * np.outer(sbar, sbar)
-    n = len(idx)
+    n = len(C)
     if n == 1:
         return np.ones(1)
-    scale = np.trace(Cw) / n
-    A = Cw / scale
+    A = C / (np.trace(C) / n)
     w0 = 1 / np.diag(A)
     w0 /= w0.sum()
     res = minimize(
@@ -338,6 +327,12 @@ def _weights(R, sig, idx):
     )
     w = np.clip(res.x, 0, None) if res.success else w0
     return w / w.sum()
+
+
+def _unwrap(v):
+    """Angles between lines are defined modulo 180 deg: bring them next to the first one before averaging."""
+    v = np.asarray(v, float)
+    return v[0] + (v - v[0] + 90.0) % 180.0 - 90.0
 
 
 def combine(files, key="theta_gravity_deg"):
@@ -359,21 +354,19 @@ def combine(files, key="theta_gravity_deg"):
             raise ValueError(f"{r['file']} and {seen[sig_key]} are the same burst: give each burst once")
         seen[sig_key] = r["file"]
     bkey = key.replace("_deg", "_budget")
-    ests = [{k: v_ for k, v_ in json.load(open(f))[bkey]["terms"].items() if "(estimate)" in k} for f in files]
+    ests = [
+        {k: v_ for k, v_ in json.load(open(f))[bkey]["terms"].items() if "(estimate)" in k and v_ != 0} for f in files
+    ]
     if any(e != ests[0] for e in ests[1:]):
         raise ValueError(
-            "the files carry different estimates (--estimates, or SMR seating measured in some only): run wires "
-            "on all of them the same way"
+            "the files carry different estimates (--estimates): run wires on all of them with the same ones"
         )
-    v = np.array([r["value"] for r in rows])
+    v = _unwrap([r["value"] for r in rows])
     R = _shares(rows)
     Ck = {k: R[k] * np.outer(*[[r["sig"][k] for r in rows]] * 2) for k in R}
     C = sum(Ck.values())
-    # the weights do not lean on the perspective's sign or on small differences between shared errors (_weights); the
-    # error uses the true covariance, so the perspective cancels only as far as the sides balance
-    sig = {k: [r["sig"][k] for r in rows] for k in R}
-    wt = _weights(R, sig, list(range(len(rows))))
-    mean = float(wt @ v)
+    wt = _weights(C)
+    mean = float((wt @ v + 90.0) % 180.0 - 90.0)  # v unwrapped above; the mean back in (-90, 90]
     chi2 = _chi2(v, wt, C)
     ndf = len(v) - 1
     var = float(wt @ C @ wt)
@@ -382,8 +375,8 @@ def combine(files, key="theta_gravity_deg"):
     for h in hang_keys:
         idx = [i for i, r in enumerate(rows) if r["hang"] == h]
         sub = C[np.ix_(idx, idx)]
-        w_h = _weights(R, sig, idx)
-        m = float(w_h @ v[idx])
+        w_h = _weights(sub)
+        m = float((w_h @ v[idx] + 90.0) % 180.0 - 90.0)
         c2 = _chi2(v[idx], w_h, sub)
         cam_chi2 += c2
         cam_ndf += len(idx) - 1
@@ -633,6 +626,10 @@ def register(sub):
     s.add_argument("--tilt-err", type=float, default=0.5, help="error of the typed tilt (deg; default 0.5)")
     s.add_argument(
         "--no-string-photos", nargs="+", help="frames with the string removed (same pose): checks the string's pull"
+    )
+    s.add_argument(
+        "--camera-label",
+        help="a name for this camera body (raw files carry no serial: two bodies of one model need different labels)",
     )
     s.add_argument("--marks", required=True, help="marks.json (from `spectrotation mark`, or written by hand)")
     s.add_argument(

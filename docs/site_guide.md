@@ -108,8 +108,7 @@ Level the FARO first (z must be gravity; the checklist's level plane and reversa
 - the two string ends, 3 shots each, at the string's axis where it leaves each fixing (correct for the SMR or probe
   radius in the FARO software). **Not yet tried on a real string:** how best to probe it is open;
 - 3 or more points on the screen, spread out and away from the string line (they set the screen plane);
-- the grid SMRs, re-seating each 4 times and saving the shots under one name (their scatter then measures the
-  seating, and the "SMR seating" estimate is dropped);
+- the grid SMRs, re-seating each 4 times;
 - the beam spot on the grid (a few mm is enough: it is only used for the hang check).
 
 Export the points as CSV `name,x,y,z` (mm, z up) or the CAM2 text export. Repeated shots under one name are averaged;
@@ -135,7 +134,7 @@ spectrotation combine hang*/wires.json -o all
 - two cameras on one hang (the same FARO string-end points) share the FARO string error; if the ends are shot again
   between the cameras, the two count as separate hangs;
 - bursts from one camera pose (same camera, zero order within 5 px) share the speckle; two bodies of one model are
-  told apart by their EXIF serial;
+  told apart by their EXIF serial (raw files have none: give each body its own `string --camera-label`);
 - bursts from one camera share the lens, and the perspective, which cancels only as far as the string was hung on
   both sides of the row: alternate the sides;
 - every burst shares the row model, and the SMR points when the hangs use the same ones.

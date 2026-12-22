@@ -70,9 +70,9 @@ pose in split bursts); its camera pose (speckle; same camera, zero order within 
 its camera (preset and body, from the EXIF serial; lens; perspective,
 signed by the side of the row the string is on, as seen in the upright photo); every burst (row model, row screen);
 its hang (FARO string and screen points); the SMR points (when the hangs share them). The covariance between bursts
-follows. The weights are the least-variance ones with every weight ≥ 0, found with each shared error at its mean
-size and the perspective unsigned (so they neither cancel a shared error by opposite-sign weights nor lean on the sign
-model); the error of the mean uses the true covariance, so the perspective cancels only as far as the sides balance.
+follows. The weights are the least-variance ones with every weight ≥ 0 (non-negative weights cannot cancel a
+shared error by opposite signs; they use the perspective's sign only by balancing the sides), and the error of the
+mean is wᵀCw. The angles are lines, defined modulo 180°: they are unwrapped about the first burst before averaging.
 The same burst given twice, or files with different estimates, are refused. The 5 px pose rule is an assumption:
 the speckle is taken to change when the camera is moved by a few cm, as on 12-17 (50c-e). Each part's share of the error is listed. χ² over all bursts,
 and between cameras on one hang, tests the errors; if χ²/ndf > 1 the error is scaled up by √(χ²/ndf), never down. The

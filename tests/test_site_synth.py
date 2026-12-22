@@ -192,7 +192,8 @@ def test_combine_keeps_shared_errors(tmp_path):
     )
     assert c["terms"]["speckle (per camera pose)"] == pytest.approx(0.00075)
     assert "perspective (per camera)" not in c["terms"]
-    # 9 hangs on one side, 1 on the other: the perspective cancels only by the signed sum, 8/10 of it is left
+    # 9 hangs on one side, 1 on the other: equal weights would leave 8/10 of the perspective; the weights (>= 0) may
+    # lean on the lone hang to balance the sides, but only where that lowers the total error
     c = combine(
         [
             _wires_file(
@@ -201,7 +202,9 @@ def test_combine_keeps_shared_errors(tmp_path):
             for k in range(10)
         ]
     )
-    assert c["terms"]["perspective (per camera)"] == pytest.approx(0.0016, rel=1e-6)
+    assert c["terms"]["perspective (per camera)"] < 0.0016
+    equal = np.sqrt((0.001**2 + 0.0015**2 + 0.001**2) / 10 + 0.0016**2 + 0.0005**2 + 0.0003**2)
+    assert c["stat_deg"] < equal
 
 
 def test_combine_two_cameras_and_repeated_bursts(tmp_path):
@@ -247,7 +250,7 @@ def test_combine_two_cameras_and_repeated_bursts(tmp_path):
         ]
     )
     assert all(0 < w < 1 for w in near["weights"].values())
-    assert near["terms"]["perspective (per camera)"] == pytest.approx(0.001025, rel=1e-3)
+    assert 0.001 <= near["terms"]["perspective (per camera)"] <= 0.00105
 
 
 def test_combine_pose_groups_and_refusals(tmp_path):
@@ -284,6 +287,43 @@ def test_smr_line_vertical_pair_is_stable(site):
     w = faro.wires_with_errors(ends, screen, smr, res["string_vs_wire_normal_deg"], 0.002, point_errs=None)
     assert -90 < w["theta_smr_deg"] <= 90
     assert w["errors_deg"]["theta_smr_deg"]["faro_points"] < 0.05
+
+
+def test_combine_wrap_and_unequal_shared_errors(tmp_path):
+    """Angles between lines wrap at +-90: two hangs at +89.995 and -89.996 are 0.009 deg apart, not 180. A camera with
+    a larger row-model error gets less weight, never more error than inverse-variance weights."""
+    from spectrotation.site_cli import _inv, combine
+
+    parts = dict(burst=0.001, speckle=0.0, perspective=0.0, lens=0.0, row=0.0)
+    h = [[[0, k, 0], [4000, k, 10]] for k in range(2)]
+    c = combine(
+        [
+            _wires_file(tmp_path / "w1.json", 89.995, h[0], parts=parts),
+            _wires_file(tmp_path / "w2.json", -89.996, h[1], parts=parts),
+        ]
+    )
+    assert abs(abs(c["mean_deg"]) - 89.9995) < 1e-6 and c["stat_deg"] < 0.002
+    hangs = [[[0, k, 0], [4000, k, 10]] for k in range(4)]
+    files = []
+    for k in range(4):
+        for cam, row in (("cam A", 5e-4), ("cam B", 1.5e-3)):
+            pk = dict(burst=3e-4, speckle=0.0, perspective=0.0, lens=0.0, row=row)
+            g = (100 + 50 * k + (900 if cam == "cam B" else 0), 200)
+            files.append(
+                _wires_file(tmp_path / f"u{k}{cam[-1]}.json", 0.3 + 1e-5 * k, hangs[k], camera=cam, glare=g, parts=pk)
+            )
+    c = combine(files)
+    w = np.array(list(c["weights"].values()))
+    assert w[0::2].sum() > w[1::2].sum()  # camera A, the smaller shared error, weighs more
+    from spectrotation import site_cli
+
+    rows = [site_cli._read_wires(f, "theta_gravity_deg") for f in files]
+    R = site_cli._shares(rows)
+    C = sum(R[k] * np.outer(*[[r["sig"][k] for r in rows]] * 2) for k in R)
+    wiv = 1 / np.diag(C)
+    wiv /= wiv.sum()
+    assert c["stat_deg"] <= np.sqrt(wiv @ C @ wiv) * (1 + 1e-6)
+    assert np.all(np.linalg.eigvalsh(_inv(C)) > 0)
 
 
 def test_combine_one_burst_is_its_own_budget(tmp_path):
