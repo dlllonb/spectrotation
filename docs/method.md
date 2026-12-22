@@ -1,82 +1,81 @@
-# Method
+# Method (the site method)
 
-A laser passes through the wire grid, which acts as a diffraction grating (period d, wavelength λ). The orders m land
-on a screen as a row of spots. The row lies perpendicular to the wires, so its direction carries the grid angle. The
-camera photographs the screen from a fixed position.
+![geometry](figures/geometry.png)
 
-## 1. Calibration (`calibrate.py`)
-- ChArUco boards on the screen are found anywhere in the photos: markers are grouped by distance, each group is one
-  board, and boards are matched between photos by position. Boards with fewer than 20 corners are reported, not used.
-- Each board's pose (OpenCV solvePnP, focal length given) gives a plane. The screen plane is the mean of the board
-  normals through the mean board centre, moved `screen_offset_mm` toward the camera.
-- The diffraction model (below) is fitted to the reference photo from a grid of starting values; that solution is the
-  starting point for every later photo.
+## The chain
+1. The laser passes through the grid. The orders land on the screen as a row of spots; the row runs along the wire
+   normal (perpendicular to the wires), bent slightly when the beam is tilted out of that plane (conical diffraction).
+2. A thin string is hung on the screen beside the row. The photos measure δ, the angle from the wire normal to the
+   string on the screen (`string`).
+3. The FARO measures the string's two end points, points on the screen, and the grid's SMRs (`wires`).
+4. The string's direction, turned by −δ about the screen normal, is the wire normal on the screen. Crossed with the
+   grid normal (from the SMRs), it gives the wire direction in the FARO frame.
+5. The FARO's vertical axis is gravity: the wire angle vs gravity follows, and vs the line through two SMRs.
+6. Several hangs (and two cameras) are combined, with a test that they agree within their errors (`combine`).
 
-## 2. Spots (`spots.py`)
-- The 0th order is taken as the brightest laser glow (true when the laser passes through the grid; not in a reflection
-  setup where a neighbouring order or a stray reflection is brighter). The row is searched near-horizontally from it;
-  if that finds fewer than 8 spots, in every direction. Spots are fitted along it (2-D Gaussian plus
-  a plane, two passes, clipped pixels masked).
-- **Saturated spots** are teardrop-shaped: the Gaussian centre lands on the halo or tail. Their position is the centroid
-  of the clipped core instead (the default; `Options(positions="fit")` keeps the Gaussian centres).
-- **Order numbers:** the spacing is estimated from the gaps, each divided by its whole number of steps. The first
-  order is placed by choosing the numbering that makes the smoothest curve through the 0th; orders are then added
-  outward along a curve whose degree grows with the number of points; ±1 and ±2 near the 0th are filled last.
+## One burst (`string`, in `burst.py`)
+- **Row:** spots are found along the marked row (`row.py`), with saturated spots at the centroid of their clipped core.
+  Spots far off the row (beyond 6 × the robust rms, usually glare merged into an order) are set aside; the result with
+  every spot kept is printed as a check.
+- **Face-on view:** the printed square's edges give the camera's tilt to the screen (`rectify.py`). Every point is
+  turned into the view square to the screen before any angle is taken, after the lens distortion is removed.
+- **Row model:** in the face-on view the orders lie at `t_n = t_f + R0 tan(θ_n − θ_f)` along the row, with
+  `sin θ_n = σ + n q`, and at `s = a + b t + S ρ_n` across it (`conical.py`). The direction `(1, b)` is the wire
+  normal; `S = sin ψ`, ψ the beam's tilt out of the plane perpendicular to the wires (its sign follows the image
+  direction of the row, so only |ψ| is used). The orders are numbered by a
+  walk out from the zero order, renumbered per side if the fit says a gap was missed.
+- **String:** traced in each colour channel as short chunks (`strings.py`), masked where it passes spots, gated to
+  the line common to the burst (the string and the camera do not move within a burst). δ is the angle from `(1, b)`
+  to the string's line, counterclockwise as seen from the camera.
+- **Split bursts:** when the string only shows with the lights on, the row comes from the dark frames and the string
+  and square from the lit frames. A pose check compares the row and the glare between the two sets.
 
-## 3. Single image (`geometry.py`, `single.py`)
-- Model: a ray from the grid, through the screen plane, projected into the camera. Seven parameters per photo: the
-  0th-order position (du, dv), grid-to-screen distance L, beam yaw θ, grid rotation ψ, s = λ/d, and grid vertical tilt.
-- Fitted by weighted least squares to all numbered orders (equal weights by default).
-- The two targets are turned into a direction in the screen plane (pixels → rays → screen points, or 3-D points
-  directly), then projected into the grid plane. **theta = ψ − (that direction's angle)**: the grid angle relative to
-  the chord, in the grid's own plane.
-- Statistical error from the fit covariance. The geometry error is found by refitting under each variation (screen
-  orientation from the individual boards, focal length ±2%, beam pitch ±5°, lens k1 ±0.02, grid horizontal tilt 2°,
-  target depths ±30 mm) and adding the shifts in quadrature. With pixel targets, the screen distance is a pure scale and
-  has no effect.
-
-## 4. Multiple images (`register.py`, `multi.py`)
-- **Registration:** the scene around the spectrum (laser masked out) is split into patches; each is located in the
-  reference photo by phase correlation. A homography H and a camera-rotation-only model H_rot are fitted. H_rot maps
-  every photo's spots into the reference's pixels.
-- **Image rotation:** each order is paired with the same order in the reference; dy = a + t (x − x0) is fitted by
-  plain least squares over a fixed list of outer orders (|x − x0| ≥ 1500 px, present in every good photo, the noisiest
-  dropped). The rotation in the image is atan t. Spot positions are the same as in the single-image fit (clipped-core
-  centroids for saturated spots). A photo with fewer than 4 of these orders, or none on one side, is not compared: its
-  single-image value is used and it is flagged.
-- **Conversion:** image rotation per grid rotation (the factor, ~1.19 on 12-10) comes from the reference photo's model
-  fit; its systematic from the same geometry variations.
-- **Combination:** relative angle Δ_i = image rotation / factor. Common zero Z = mean over good photos of
-  (θ_single − Δ). Combined angle θ_i = Z + Δ_i. Cross-check c_i = θ_single − θ_i, flagged when |c_i| > 3σ, with σ the
-  pooled single-image scatter.
-- **Settings:** unflagged photos are averaged per setting; rotations are given w.r.t. the first setting.
-
-## 5. Error budget of a rotation
-| Term | How |
+## Error terms of one burst (each in the budget figure)
+| Term | How it is found |
 |---|---|
-| Photo-to-photo scatter | pooled scatter of the image rotations within settings, × √(1/n + 1/n₁) |
-| Flagged photos (in vs out) | inverse-variance mean of all photos minus the unflagged mean |
-| Centroid method | largest change from: unsaturated spots only (independent of how saturated spots are centred), a line fit with 3σ clipping |
-| Order selection | jackknife over the order list |
-| Left vs right orders | half the difference of the two halves of the spectrum |
-| Camera registration | full homography H instead of H_rot |
-| Lighting | lit minus unlit photos within a setting (when both exist) |
-| Image-to-grid conversion | rotation × (factor systematic / factor) |
+| photos | scatter between photos / √n (split bursts: row and string scatter, each / √n, added in quadrature); `wires` calls the whole photo error "string vs wire normal (all photo terms)" |
+| colour channels | spread of the R, G, B results (each channel is a separate trace of the string) |
+| speckle | the spot pattern's texture that repeats in every photo at this camera pose (it does not average down): its size from the burst-mean residuals, carried to the row direction |
+| perspective | the screen normal moved by its error (from the square's edges, Monte Carlo), about each axis |
+| lens | k1 (and k2) changed by their stated error, in the spots, the string and the square's fit together |
+| row model | one q for the whole burst (its mean) instead of a free q per photo, and only the inner 15 orders, vs the full fit |
+| string tracer | three gate widths around the burst line |
+| row screen | the off-row cut at 4 × and 10 × the robust rms instead of 6 × |
+| camera pose (split bursts) | how well the lit frames fix the pose (their row's scatter / √n), plus any measured dark-vs-lit turn beyond its noise |
 
-All terms are converted to grid degrees and added in quadrature.
+A term that cannot be found (no square and no typed tilt, no row in the lit frames) is reported as unknown and the
+checks say the error is incomplete. A camera without lens distortion set gets a warning: its lens term is 0.
 
-## 6. Encoder comparison (`report.py`)
-Comparison only; encoder values never enter the analysis. Measured rotations are compared with minus the encoder
-differences (pull = difference / error, χ² over the rotations w.r.t. the first setting), and the zero offset
-E0 = encoder + θ is given per setting.
+Then `wires` adds the FARO point scatter (Monte Carlo on every point, each with its own error; each string end is drawn once, though it
+serves both the string and the screen plane) and the site-plan estimates for what one burst cannot see: string sag,
+FARO level, drift, screen flatness, beam vs rotation axis, string standoff (and SMR seating for the SMR angle). The
+estimates come from the 12-14 and 12-17 data; replace them with `--estimates` when measured.
 
-## Validation (12-10 data)
-- With the 12-10 spot settings (`Options(positions="fit", weights="distance", sigma=(0.3, 2.0))`) the rotations
-  reproduce the blind result (+0.1809 / −0.2261 / +0.0003 ± 0.0039 / 0.0055 / 0.0042°). With the package defaults
-  (calibration from boards A and B, as in 12-10): +0.1814 / −0.2250 / +0.0005 ± 0.0043 / 0.0057 / 0.0057°; with all
-  three boards (the worked example in `examples/`): +0.1812 / −0.2247 / +0.0005°. Encoder (comparison only): +0.1809 / −0.2196 / +0.0089°.
-- The single-image angles alone give the same rotations within 0.003° (+0.1813 / −0.2223 / +0.0010), and the
-  image-to-grid factor implied by the data (1.200 ± 0.004) agrees with the model's (1.192 ± 0.021).
-- The single-image scatter between photos of one setting is 0.0015° (0.0033° with the 12-10 spot settings).
-- The flags pick out the four photos the blind analysis left out (three re-saved; 7584 weak, with too few outer
-  orders to compare).
+## In formulas
+```
+u_wn  = R(n_screen, −δ) · u_string          wire normal on the screen (R: rotation about the screen normal)
+w     = u_wn × n_grid                        wire direction (n_grid from the SMRs' plane)
+θ_g   = angle from h to w, counterclockwise looking along the beam,   h = beam × up (horizontal in the grid plane)
+θ_SMR = the same angle from the line SMR1 → SMR2 (projected into the grid plane)
+```
+
+## Signs
+- δ > 0: the string is counterclockwise of the wire normal as seen from the camera.
+- θ > 0: the wires are counterclockwise of horizontal looking along the beam (right end up).
+- Image coordinates are upright (as the camera displays the photo): x to the right, y down.
+
+## Combining (`combine`)
+Each burst's error is split by what it is shared with: the burst alone (photos, colour channels, string tracer, camera
+pose in split bursts); its camera pose (speckle; same camera, zero order within 5 px of another burst of the pose);
+its camera (preset and body, from the EXIF serial; lens; perspective,
+signed by the side of the row the string is on, as seen in the upright photo); every burst (row model, row screen);
+its hang (FARO string and screen points); the SMR points (when the hangs share them). The covariance between bursts
+follows. The weights are the least-variance ones with every weight ≥ 0 (non-negative weights cannot cancel a
+shared error by opposite signs; they use the perspective's sign only by balancing the sides), and the error of the
+mean is wᵀCw. The angles are lines, defined modulo 180°: they are unwrapped about the first burst before averaging.
+The same burst given twice, or files with different estimates, are refused. The 5 px pose rule is an assumption:
+the speckle is taken to change when the camera is moved by a few cm, as on 12-17 (50c-e). Each part's share of the error is listed. χ² over all bursts,
+and between cameras on one hang, tests the errors; if χ²/ndf > 1 the error is scaled up by √(χ²/ndf), never down. The
+site-plan estimates are the same for every burst and are added once.
+
+The earlier 12-10 method (ChArUco calibration, grid angle vs a chord) is described in [earlier_method.md](earlier_method.md).

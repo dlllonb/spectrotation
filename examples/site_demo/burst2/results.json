@@ -1,0 +1,103 @@
+{
+ "string_vs_wire_normal_deg": 0.019087771750643946,
+ "error_deg": 0.0022007059947604843,
+ "error_unknown_terms": [],
+ "terms_deg": {
+  "photos": 9.84358589792522e-05,
+  "colour_channels": 1.5339418227863755e-05,
+  "speckle": 4.761296785494212e-05,
+  "perspective": 0.002118527905071315,
+  "lens": 0.0005854510339512037,
+  "row_model": 1.2517435183656556e-06,
+  "string_tracer": 0.0,
+  "row_screen": 0.0
+ },
+ "per_photo_deg": {
+  "SYN_0001": 0.01922773901378016,
+  "SYN_0002": 0.018793074175965048,
+  "SYN_0003": 0.01904383175611984,
+  "SYN_0004": 0.01936833769991943,
+  "SYN_0005": 0.019005876107435257
+ },
+ "channels_deg": {
+  "R": 0.019100261103534754,
+  "G": 0.019070650043360764,
+  "B": 0.01909240410503632
+ },
+ "vs_same_span_chord_deg": 0.017008941315487375,
+ "geometry": {
+  "psi_deg": 0.09998744806279088,
+  "psi_sd": 0.0031835305012830437,
+  "along_rms_px": 0.01944086882779101,
+  "across_rms_px": 0.02017639618321882,
+  "string_offset_px": -31.815132644569694,
+  "string_side": 1,
+  "glare_px": [
+   1200.0,
+   1800.0
+  ],
+  "static_px": 0.004223340799963744,
+  "camera_tilt_deg": [
+   8.010021257751617,
+   3.8322510967007566
+  ],
+  "q": 0.02579933805040411,
+  "R0_px": 5055.499597229114
+ },
+ "checks": [
+  [
+   "ok",
+   "0 % of the spots saturated"
+  ],
+  [
+   "ok",
+   "zero order (glare) found in every photo"
+  ],
+  [
+   "ok",
+   "string 32 px from the row"
+  ],
+  [
+   "ok",
+   "row direction steady to 0.0003 deg between photos"
+  ],
+  [
+   "ok",
+   "string angle scatter 0.0002 deg per photo"
+  ],
+  [
+   "warn",
+   "camera 8.0 / 3.8 deg off square to the screen: corrected, but square it up if you can"
+  ],
+  [
+   "ok",
+   "beam tilt psi 0.100 deg (row curvature)"
+  ],
+  [
+   "ok",
+   "row model fits to 0.0 px rms along the row"
+  ]
+ ],
+ "variants_deg": {},
+ "split": null,
+ "sign": "counterclockwise from the wire normal to the string, as seen from the camera (facing the screen)",
+ "fallbacks": {
+  "string_clicked": false,
+  "tilt_typed": null
+ },
+ "camera": {
+  "f_px": 4000.0,
+  "k1": 0.04,
+  "k2": 0.0,
+  "name": "synthetic",
+  "body": null
+ },
+ "photos": [
+  "SYN_0001",
+  "SYN_0002",
+  "SYN_0003",
+  "SYN_0004",
+  "SYN_0005"
+ ],
+ "mode": "same photos: row and string in every photo"
+}

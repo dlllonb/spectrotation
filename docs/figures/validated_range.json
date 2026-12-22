@@ -1,0 +1,1060 @@
+[
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   0.0,
+   0.0
+  ],
+  "seed": 11,
+  "delta": 0.02021708902040338,
+  "err": 0.002722392814895618,
+  "true": 0.02,
+  "pull": 0.0797419899198875,
+  "worst": "ok",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   0.0,
+   0.0
+  ],
+  "seed": 12,
+  "delta": 0.01973374597816729,
+  "err": 0.002596049170533595,
+  "true": 0.02,
+  "pull": -0.10256123992365813,
+  "worst": "ok",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   0.0,
+   0.0
+  ],
+  "seed": 13,
+  "delta": 0.0199918582049374,
+  "err": 0.002706824506671794,
+  "true": 0.02,
+  "pull": -0.0030078769578636734,
+  "worst": "ok",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   5.0,
+   2.0
+  ],
+  "seed": 11,
+  "delta": 0.020626695861095803,
+  "err": 0.0022417937038544697,
+  "true": 0.02,
+  "pull": 0.27955108448127103,
+  "worst": "ok",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   5.0,
+   2.0
+  ],
+  "seed": 12,
+  "delta": 0.02123621246659273,
+  "err": 0.002117697129306512,
+  "true": 0.02,
+  "pull": 0.5837531956222446,
+  "worst": "ok",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   5.0,
+   2.0
+  ],
+  "seed": 13,
+  "delta": 0.02107819391870389,
+  "err": 0.0022074725462466528,
+  "true": 0.02,
+  "pull": 0.48842914061927206,
+  "worst": "ok",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   10.0,
+   4.0
+  ],
+  "seed": 11,
+  "delta": 0.019741213738198655,
+  "err": 0.002127727758239608,
+  "true": 0.02,
+  "pull": -0.12162564538588044,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   10.0,
+   4.0
+  ],
+  "seed": 12,
+  "delta": 0.01916612037252131,
+  "err": 0.0020654954333497733,
+  "true": 0.02,
+  "pull": -0.40371894026718946,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   10.0,
+   4.0
+  ],
+  "seed": 13,
+  "delta": 0.019146889095583524,
+  "err": 0.0021359622748444384,
+  "true": 0.02,
+  "pull": -0.399403544933212,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   15.0,
+   6.0
+  ],
+  "seed": 11,
+  "delta": 0.019811066481881356,
+  "err": 0.0019606185839123403,
+  "true": 0.02,
+  "pull": -0.09636423915845696,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   15.0,
+   6.0
+  ],
+  "seed": 12,
+  "delta": 0.01969993244570869,
+  "err": 0.0019633726236930947,
+  "true": 0.02,
+  "pull": -0.15283270769401183,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   15.0,
+   6.0
+  ],
+  "seed": 13,
+  "delta": 0.019858510113978486,
+  "err": 0.001986604849369911,
+  "true": 0.02,
+  "pull": -0.07122195743476155,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   20.0,
+   8.0
+  ],
+  "seed": 11,
+  "delta": 0.01937705213788734,
+  "err": 0.0019389111245981146,
+  "true": 0.02,
+  "pull": -0.3212874763621679,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   20.0,
+   8.0
+  ],
+  "seed": 12,
+  "delta": 0.01953624243932328,
+  "err": 0.0019511083921600213,
+  "true": 0.02,
+  "pull": -0.23768928601824377,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "camera tilt (deg)",
+  "value": [
+   20.0,
+   8.0
+  ],
+  "seed": 13,
+  "delta": 0.01939933425853635,
+  "err": 0.001965567882762741,
+  "true": 0.02,
+  "pull": -0.30559399486085115,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 5.0,
+  "seed": 11,
+  "delta": 0.02010087198255007,
+  "err": 0.0002914858407552825,
+  "true": 0.02,
+  "pull": 0.34606134654326226,
+  "worst": "bad",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 5.0,
+  "seed": 12,
+  "delta": 0.020310548509488165,
+  "err": 0.00028528389475611723,
+  "true": 0.02,
+  "pull": 1.0885595548730331,
+  "worst": "bad",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 5.0,
+  "seed": 13,
+  "delta": 0.0200168300841473,
+  "err": 0.00028251239010739274,
+  "true": 0.02,
+  "pull": 0.0595729063100612,
+  "worst": "bad",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 10.0,
+  "seed": 11,
+  "delta": 0.020155156932200092,
+  "err": 0.0003615671694669302,
+  "true": 0.02,
+  "pull": 0.4291233975386764,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 10.0,
+  "seed": 12,
+  "delta": 0.0198635577101365,
+  "err": 0.0003709535930817688,
+  "true": 0.02,
+  "pull": -0.36781498389052125,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 10.0,
+  "seed": 13,
+  "delta": 0.019734508275180123,
+  "err": 0.00036477062201284395,
+  "true": 0.02,
+  "pull": -0.7278319820682521,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 20.0,
+  "seed": 11,
+  "delta": 0.019588205905538347,
+  "err": 0.0015558527847830753,
+  "true": 0.02,
+  "pull": -0.2646742021412188,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 20.0,
+  "seed": 12,
+  "delta": 0.01971399231953497,
+  "err": 0.0015248471510935753,
+  "true": 0.02,
+  "pull": -0.18756481937216668,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 20.0,
+  "seed": 13,
+  "delta": 0.019462170915688567,
+  "err": 0.001494603723578787,
+  "true": 0.02,
+  "pull": -0.3598472798017766,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 30.0,
+  "seed": 11,
+  "delta": 0.01912320987767585,
+  "err": 0.0027278763431559092,
+  "true": 0.02,
+  "pull": -0.32141857328832646,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 30.0,
+  "seed": 12,
+  "delta": 0.01916920889410521,
+  "err": 0.0026900099396294785,
+  "true": 0.02,
+  "pull": -0.30884313609979575,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 30.0,
+  "seed": 13,
+  "delta": 0.01927636461697515,
+  "err": 0.00269708708259151,
+  "true": 0.02,
+  "pull": -0.2683025652733255,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 40.0,
+  "seed": 11,
+  "delta": 0.01906817466700301,
+  "err": 0.00382301809470367,
+  "true": 0.02,
+  "pull": -0.24374075924148078,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 40.0,
+  "seed": 12,
+  "delta": 0.019241318904276487,
+  "err": 0.003859750702050034,
+  "true": 0.02,
+  "pull": -0.19656220162627444,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "string offset (mm)",
+  "value": 40.0,
+  "seed": 13,
+  "delta": 0.019224836907439435,
+  "err": 0.003861946301700272,
+  "true": 0.02,
+  "pull": -0.20071824722660955,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.0,
+  "seed": 11,
+  "delta": 0.018973283398973608,
+  "err": 0.0029322303269056437,
+  "true": 0.02,
+  "pull": -0.3501486877089485,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.0,
+  "seed": 12,
+  "delta": 0.01952216129848729,
+  "err": 0.002873195483330395,
+  "true": 0.02,
+  "pull": -0.1663091510080042,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.0,
+  "seed": 13,
+  "delta": 0.018611338611099947,
+  "err": 0.002865414915803266,
+  "true": 0.02,
+  "pull": -0.4846283800790394,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.1,
+  "seed": 11,
+  "delta": 0.019360813257199655,
+  "err": 0.002114052225850014,
+  "true": 0.02,
+  "pull": -0.30235144382175444,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.1,
+  "seed": 12,
+  "delta": 0.01972498960867014,
+  "err": 0.0020687262409094863,
+  "true": 0.02,
+  "pull": -0.132937063344329,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.1,
+  "seed": 13,
+  "delta": 0.018893397555735117,
+  "err": 0.002072802599089991,
+  "true": 0.02,
+  "pull": -0.5338677425195761,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.2,
+  "seed": 11,
+  "delta": 0.01979530943896349,
+  "err": 0.0013321778785091456,
+  "true": 0.02,
+  "pull": -0.15365107343291176,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.2,
+  "seed": 12,
+  "delta": 0.0199607476084458,
+  "err": 0.001292266339508723,
+  "true": 0.02,
+  "pull": -0.030374846387410576,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.2,
+  "seed": 13,
+  "delta": 0.01928029737453335,
+  "err": 0.0012987792535143578,
+  "true": 0.02,
+  "pull": -0.5541377593761306,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.3,
+  "seed": 11,
+  "delta": 0.020144808357455385,
+  "err": 0.0006861682185207461,
+  "true": 0.02,
+  "pull": 0.21103914979852165,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.3,
+  "seed": 12,
+  "delta": 0.02020508092802751,
+  "err": 0.0006277221435640989,
+  "true": 0.02,
+  "pull": 0.3267065374866249,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "beam tilt psi (deg)",
+  "value": 0.3,
+  "seed": 13,
+  "delta": 0.019701013477850794,
+  "err": 0.0006216477541557926,
+  "true": 0.02,
+  "pull": -0.48095809910105003,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 1.0,
+  "seed": 11,
+  "delta": 0.019360813257199655,
+  "err": 0.002114052225850014,
+  "true": 0.02,
+  "pull": -0.30235144382175444,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 1.0,
+  "seed": 12,
+  "delta": 0.01972498960867014,
+  "err": 0.0020687262409094863,
+  "true": 0.02,
+  "pull": -0.132937063344329,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 1.0,
+  "seed": 13,
+  "delta": 0.018893397555735117,
+  "err": 0.002072802599089991,
+  "true": 0.02,
+  "pull": -0.5338677425195761,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 2.0,
+  "seed": 11,
+  "delta": 0.01996421554802543,
+  "err": 0.0021548583535927423,
+  "true": 0.02,
+  "pull": -0.01660640566694644,
+  "worst": "warn",
+  "saturated": "100 % of the spots saturated: lower the exposure"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 2.0,
+  "seed": 12,
+  "delta": 0.02022145285590375,
+  "err": 0.0021286998581461665,
+  "true": 0.02,
+  "pull": 0.10403197757367685,
+  "worst": "warn",
+  "saturated": "100 % of the spots saturated: lower the exposure"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 2.0,
+  "seed": 13,
+  "delta": 0.019744549946773726,
+  "err": 0.0020526296285759238,
+  "true": 0.02,
+  "pull": -0.1244501441809068,
+  "worst": "warn",
+  "saturated": "100 % of the spots saturated: lower the exposure"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 4.0,
+  "seed": 11,
+  "delta": 0.019789202274890887,
+  "err": 0.0021226929992674485,
+  "true": 0.02,
+  "pull": -0.0993067415692524,
+  "worst": "warn",
+  "saturated": "100 % of the spots saturated: lower the exposure"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 4.0,
+  "seed": 12,
+  "delta": 0.019980411516765467,
+  "err": 0.0020875953036601233,
+  "true": 0.02,
+  "pull": -0.009383276155196,
+  "worst": "warn",
+  "saturated": "100 % of the spots saturated: lower the exposure"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 4.0,
+  "seed": 13,
+  "delta": 0.019529222490260036,
+  "err": 0.002056541880746796,
+  "true": 0.02,
+  "pull": -0.2289170544725351,
+  "worst": "warn",
+  "saturated": "100 % of the spots saturated: lower the exposure"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 8.0,
+  "seed": 11,
+  "error": "RuntimeError('the string was not found in any photo: 100 % of the spots are saturated, and their masks hide the string; lower the exposure (or hang the string further from the row)')"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 8.0,
+  "seed": 12,
+  "delta": 0.019185256066107173,
+  "err": 0.0020657009399033,
+  "true": 0.02,
+  "pull": -0.39441524092590446,
+  "worst": "bad",
+  "saturated": "100 % of the spots saturated: lower the exposure"
+ },
+ {
+  "case": "spot brightness (x)",
+  "value": 8.0,
+  "seed": 13,
+  "error": "RuntimeError('the string was not found in any photo: 100 % of the spots are saturated, and their masks hide the string; lower the exposure (or hang the string further from the row)')"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 100.0,
+  "seed": 11,
+  "delta": 0.042435654641903395,
+  "err": 0.015326157741431945,
+  "true": 0.02,
+  "pull": 1.463879924793675,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 100.0,
+  "seed": 12,
+  "delta": 0.03739120803518005,
+  "err": 0.015219835981135858,
+  "true": 0.02,
+  "pull": 1.1426672440317678,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 100.0,
+  "seed": 13,
+  "delta": 0.03908677592171235,
+  "err": 0.015842905965664924,
+  "true": 0.02,
+  "pull": 1.2047522066392118,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 150.0,
+  "seed": 11,
+  "delta": 0.025519177821855255,
+  "err": 0.00775341377235106,
+  "true": 0.02,
+  "pull": 0.7118384216171761,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 150.0,
+  "seed": 12,
+  "delta": 0.025265563263839864,
+  "err": 0.007366184284101224,
+  "true": 0.02,
+  "pull": 0.7148291518045201,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 150.0,
+  "seed": 13,
+  "delta": 0.025803157532593178,
+  "err": 0.007533162197614022,
+  "true": 0.02,
+  "pull": 0.7703481460191062,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 200.0,
+  "seed": 11,
+  "delta": 0.02232485523553042,
+  "err": 0.0041142285186465625,
+  "true": 0.02,
+  "pull": 0.5650768363968307,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 200.0,
+  "seed": 12,
+  "delta": 0.022762520712173183,
+  "err": 0.004166134490801099,
+  "true": 0.02,
+  "pull": 0.6630896621971467,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 200.0,
+  "seed": 13,
+  "delta": 0.02206566448436508,
+  "err": 0.004318296933283544,
+  "true": 0.02,
+  "pull": 0.4783516548952071,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 300.0,
+  "seed": 11,
+  "delta": 0.019360813257199655,
+  "err": 0.002114052225850014,
+  "true": 0.02,
+  "pull": -0.30235144382175444,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 300.0,
+  "seed": 12,
+  "delta": 0.01972498960867014,
+  "err": 0.0020687262409094863,
+  "true": 0.02,
+  "pull": -0.132937063344329,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "square side (mm)",
+  "value": 300.0,
+  "seed": 13,
+  "delta": 0.018893397555735117,
+  "err": 0.002072802599089991,
+  "true": 0.02,
+  "pull": -0.5338677425195761,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 0.7,
+  "seed": 11,
+  "delta": 0.017595967349356353,
+  "err": 0.006449799203869334,
+  "true": 0.02,
+  "pull": -0.372729843930867,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 0.7,
+  "seed": 12,
+  "delta": 0.017969534940938066,
+  "err": 0.006500310121534343,
+  "true": 0.02,
+  "pull": -0.31236433663916646,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 0.7,
+  "seed": 13,
+  "delta": 0.017128125060847252,
+  "err": 0.006244607211839043,
+  "true": 0.02,
+  "pull": -0.4598968104363731,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 0.85,
+  "seed": 11,
+  "delta": 0.01848007499669608,
+  "err": 0.004426396855191809,
+  "true": 0.02,
+  "pull": -0.3433774812850708,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 0.85,
+  "seed": 12,
+  "delta": 0.018849027465717448,
+  "err": 0.004454025070160381,
+  "true": 0.02,
+  "pull": -0.25841177724693587,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 0.85,
+  "seed": 13,
+  "delta": 0.018012573931198827,
+  "err": 0.004272499396203312,
+  "true": 0.02,
+  "pull": -0.4651670800860189,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.0,
+  "seed": 11,
+  "delta": 0.019360813257199655,
+  "err": 0.002114052225850014,
+  "true": 0.02,
+  "pull": -0.30235144382175444,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.0,
+  "seed": 12,
+  "delta": 0.01972498960867014,
+  "err": 0.0020687262409094863,
+  "true": 0.02,
+  "pull": -0.132937063344329,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.0,
+  "seed": 13,
+  "delta": 0.018893397555735117,
+  "err": 0.002072802599089991,
+  "true": 0.02,
+  "pull": -0.5338677425195761,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.15,
+  "seed": 11,
+  "delta": 0.02023868631632118,
+  "err": 0.0021648321127992636,
+  "true": 0.02,
+  "pull": 0.11025627110295544,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.15,
+  "seed": 12,
+  "delta": 0.02059792229967853,
+  "err": 0.002129357553155925,
+  "true": 0.02,
+  "pull": 0.28079938890128975,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.15,
+  "seed": 13,
+  "delta": 0.01977107621977777,
+  "err": 0.0021435085898386897,
+  "true": 0.02,
+  "pull": -0.10679862973605216,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.3,
+  "seed": 11,
+  "delta": 0.021114259481483218,
+  "err": 0.0021289316601277187,
+  "true": 0.02,
+  "pull": 0.5233890323263691,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.3,
+  "seed": 12,
+  "delta": 0.021468378995189337,
+  "err": 0.002093883178449168,
+  "true": 0.02,
+  "pull": 0.7012707348252778,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "lens k1 set wrong (x)",
+  "value": 1.3,
+  "seed": 13,
+  "delta": 0.02064614245975229,
+  "err": 0.002109569414890957,
+  "true": 0.02,
+  "pull": 0.3062911583716194,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 3,
+  "seed": 11,
+  "delta": 0.019520054193529077,
+  "err": 0.002137494561461509,
+  "true": 0.02,
+  "pull": -0.22453662110969838,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 3,
+  "seed": 12,
+  "delta": 0.019608932323525115,
+  "err": 0.002119319257428251,
+  "true": 0.02,
+  "pull": -0.18452513707134302,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 3,
+  "seed": 13,
+  "delta": 0.01908929447681335,
+  "err": 0.0021708270387863085,
+  "true": 0.02,
+  "pull": -0.4195200754896712,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 5,
+  "seed": 11,
+  "delta": 0.019529188841635285,
+  "err": 0.002128137494513266,
+  "true": 0.02,
+  "pull": -0.22123155086480734,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 5,
+  "seed": 12,
+  "delta": 0.019486763956685978,
+  "err": 0.002123802294466142,
+  "true": 0.02,
+  "pull": -0.24165904926806492,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 5,
+  "seed": 13,
+  "delta": 0.019212470645268768,
+  "err": 0.0021423994345844835,
+  "true": 0.02,
+  "pull": -0.3675922155403169,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 10,
+  "seed": 11,
+  "delta": 0.01939311900464303,
+  "err": 0.00212970423583468,
+  "true": 0.02,
+  "pull": -0.2849602236524268,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 10,
+  "seed": 12,
+  "delta": 0.019458717503851926,
+  "err": 0.0021206009587636746,
+  "true": 0.02,
+  "pull": -0.25524957626334666,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 10,
+  "seed": 13,
+  "delta": 0.01930628148981468,
+  "err": 0.0021259631866185065,
+  "true": 0.02,
+  "pull": -0.3263078657955166,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 20,
+  "seed": 11,
+  "delta": 0.019441648943039427,
+  "err": 0.0021143527338795595,
+  "true": 0.02,
+  "pull": -0.26407658855297667,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 20,
+  "seed": 12,
+  "delta": 0.019398526456794535,
+  "err": 0.0021265546230515666,
+  "true": 0.02,
+  "pull": -0.2828394515172911,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ },
+ {
+  "case": "photos per burst",
+  "value": 20,
+  "seed": 13,
+  "delta": 0.01928596794699402,
+  "err": 0.0021173775046495653,
+  "true": 0.02,
+  "pull": -0.33722472796562397,
+  "worst": "warn",
+  "saturated": "0 % of the spots saturated"
+ }
+]

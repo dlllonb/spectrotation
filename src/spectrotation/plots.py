@@ -1,4 +1,4 @@
-"""The standard plots (docs/plots.md). Each function returns the matplotlib Figure; `save_all` writes them as PNG."""
+"""The earlier method's standard plots (docs/earlier_plots.md). Each returns the Figure; `save_all` writes PNGs."""
 
 from __future__ import annotations
 

@@ -1,116 +1,50 @@
 # spectrotation
 
-Measure the rotation angle of a wire grid from photos of its laser diffraction spectrum on a screen.
+Measures the angle of a wire grid's wires with respect to gravity, and to the reference balls (SMRs) on the grid, to a
+few thousandths of a degree.
 
-- **Single image:** one photo gives the grid angle relative to the chord between two fixed reference points
-  (e.g. FARO targets), measured in the grid's own plane, from a 3-D model fit to that photo alone.
-- **Multiple images:** several photos add precise photo-to-photo rotations from comparing the spectra directly. The
-  common zero is the average of the single-image values, and each photo is cross-checked against it.
+A laser through the grid makes a row of diffraction spots on a screen; the row is perpendicular to the wires. A thin
+string hung beside the row is the link to the room: photos measure the small angle between the string and the row, and a
+FARO laser tracker measures the string, the screen and the grid's SMRs in 3-D, with gravity along its vertical axis.
 
-How it works: [`docs/method.md`](docs/method.md). A full worked example with all outputs: [`examples/`](examples/README.md).
-The standard plots: [`docs/plots.md`](docs/plots.md).
+![geometry](docs/figures/geometry.png)
 
 ## Install
 ```
-conda env create -f environment.yml
-conda activate spectrotation
-pytest                      # ~5 s; tests that need the photos are skipped
+conda env create -f environment.yml && conda activate spectrotation    # installs the package too
+pip install -e .[raw]          # instead of the line above: into any Python >= 3.10 environment
+spectrotation demo -o demo     # a synthetic burst with a known answer; prints the commands to run on it
 ```
-Or with pip into an existing environment (Python ≥ 3.10): `pip install -e .[test]`.
+For a site without internet, install before you go (or copy the environment with `conda pack`).
 
-## What you need
-1. **Calibration photos:** ChArUco boards (11 × 8, 20 mm squares, 15 mm markers, DICT_5X5_1000; see
-   `calibrate.BoardSpec`) on the screen, seen by the camera from the position it will stay in, plus one photo of the
-   spectrum (the reference). The camera must not move between calibration and measurement.
-2. **Spectrum photos:** the laser spectrum on the screen with both targets visible. Keep the exposure low enough that
-   most spots are not saturated (a flag is raised above 75%).
-3. **Targets:** the two reference points, as full-frame pixel positions per photo (`targets.json`).
-4. For several photos: which grid setting each photo belongs to (`settings.csv`). Optional, comparison only: encoder
-   readings per setting (`encoder.csv`).
+## At the site
+Each step is one command that writes a figure; check and string also print checks (ok / warn / bad, with what to do).
+The [site guide](docs/site_guide.md) says what to photograph for each step and how to read the results.
 
-Without ChArUco boards, a screen plane known another way (FARO, or another target bundle) can be used:
-`calibrate.from_plane(reference_photo, f_px=..., plane_point_mm=..., plane_normal=...)` (camera frame, mm).
-
-File formats (examples for the 12-10 data in [`examples/`](examples/)):
-```
-targets.json   {"IMG_7588": [[xA, yA], [xB, yB]], ..., "*": [[...], [...]], "depth_mm": 0}
-               "*" applies to photos not listed; depth_mm: targets' distance in front of the screen (one or two numbers)
-settings.csv   photo,setting          e.g.  IMG_7581,Set 1   (first setting = zero of the rotations)
-encoder.csv    setting,value_deg      e.g.  Set 1,165.6812   (never used in the analysis)
-```
-
-## Quickstart
-```
-spectrotation calibrate boards/*.JPG --reference ref.JPG --f-px 8800 --screen-offset-mm 60 -o calibration.json
-spectrotation measure calibration.json photo.JPG --targets targets.json -o out_single/
-spectrotation measure calibration.json photos/*.JPG --targets targets.json --settings settings.csv \
-    [--encoder encoder.csv] [--all-m1] -o out/
-```
-`--f-px` is the focal length in pixels (focal length / pixel pitch; 50 mm on a 6240 px wide, 35.9 mm sensor gives
-8700; the 12-10 calibration used 8800). `--screen-offset-mm` is how far the screen surface is in front of the boards.
-
-The same from Python:
-```python
-from spectrotation import calibrate, single, multi
-from spectrotation.reference import Targets
-
-cal, report = calibrate.calibrate(board_photos, "ref.JPG", f_px=8800, screen_offset_mm=60)
-r = single.measure("photo.JPG", Targets.from_pixels((xA, yA), (xB, yB)), cal)
-print(r.theta_deg, r.stat_err_deg, r.flags)
-res = multi.measure(paths, {"IMG_7581": "Set 1", ...}, targets, cal)
-print(res.settings["Set 2"]["rotation"], res.settings["Set 2"]["rotation_err"])
-```
-
-## Outputs
-| Output | Meaning | Compare to |
+| Step | Command | What it gives |
 |---|---|---|
-| `theta` (per photo, per setting) | angle of the grating vector (⊥ wires) vs the chord, both in the grid plane; deg; + = clockwise seen from the laser; 0 = wires ⊥ chord | the FARO / wall frame directly; an encoder after a one-time zero offset E0 = encoder + theta |
-| `rotation` (setting vs the first setting) | difference of theta, from the multiple-image comparison | the encoder difference, sign flipped (the rotator's + is our −) |
+| 1. Mark | `spectrotation mark photo.JPG` | click the zero order, a spot far along the row, two points on the string, the square's corners (`marks.json`, once per camera pose) |
+| 2. Check | `spectrotation check photo.JPG --marks marks.json` | one photo: spots found, saturation, string offset, camera tilt (`check.png`) |
+| 3. Photos | `spectrotation string photos/*.JPG --marks marks.json -o hang1` | the string vs the wire normal, ± its error, with an error budget (`string_vs_wire_normal.png`, `string_budget.png`, `results.json`) |
+| 4. FARO | `spectrotation wires faro.csv --photos hang1/results.json --string end1 end2 --smrs g1 g2 g3 g4 --screen s1 s2 s3 s4 --beam-spot b -o hang1` | wires vs gravity and vs the SMRs, with the full budget (`wires.json`, `budget_*.png`) |
+| 5. Repeat | `spectrotation combine hang*/wires.json -o all` | one number from several hangs and cameras, the scatter test, the total error |
+| Grid settings | `spectrotation encoder faro.csv --encoder encoder.csv` | rotation per setting from the SMRs, and the encoder map |
 
-Files written by `measure`:
+Camera presets: `--camera eos-rp-50mm` (default) or `eos-rp-16mm`; another camera via `spectrotation lens`. Give
+`check` and `string` the same `--camera`.
 
-| File | Contents |
-|---|---|
-| `results.json` | everything: per photo, per setting, error budgets, fitted geometry, notes |
-| `photos.csv` | per photo: setting, combined and single-image angles, cross-check, lit, flags |
-| `settings.csv` | per setting: photos used, angle ± error, rotation ± error |
-| `m1_single_photo_*.png` | the spectrum on the screen with spots, model and targets; residuals; result |
-| `m2_photo_angles.png` | every photo's angle, single and multiple images, flagged photos in red |
-| `m3_rotations.png` | rotations w.r.t. the first setting (with the encoder if given) |
-| `m4_measured_minus_encoder.png` | only with `--encoder` |
-| `m6_budget_*.png` | error budget of each rotation, and of the absolute angle |
+## Where it stands
+- **Tested:** every command on synthetic bursts with known answers (`pytest`), including bursts with the camera turned
+  or the string clicked by hand ([range tested](docs/figures/validated_range.png)); on the 12-17 high-bay photos it agrees with the frozen analysis
+  ([`examples/highbay_1217`](examples/highbay_1217/README.md)).
+- **Estimated:** wires vs gravity to about 0.003° at the site (target 0.005°); the photos part is measured, the
+  FARO, level and drift parts are estimates.
+- **Not yet tested on real data:** FARO points on a string, a full site run, raw files end to end.
 
-### Errors
-- **Rotations:** photo-to-photo scatter, flagged photos in vs out, centroid method, order selection, left vs right
-  orders, camera registration, lighting, image-to-grid conversion. The 3-D geometry errors largely cancel.
-- **Absolute angle:** statistical, plus the geometry budget (screen-plane orientation, grid tilt, target depths, focal
-  length, beam pitch, lens). The screen-plane orientation is the largest term while it comes from the boards; measuring
-  the screen with the FARO would remove most of it.
+## More
+- [docs/site_guide.md](docs/site_guide.md): what to shoot, the commands, what the checks mean, manual fallbacks.
+- [docs/method.md](docs/method.md): the chain from photos to gravity, each error term, sign conventions.
+- [examples/](examples/README.md): the demo outputs and the 12-17 high-bay burst.
+- `pytest`: about 2 minutes. Photos are never part of the repo; tests that need them are skipped (see `tests/`).
 
-### Flags
-A flagged photo is reported but left out of the setting means (if a setting has no unflagged photo, all its photos are
-used and a note says so).
-
-| Flag | Meaning |
-|---|---|
-| fit did not converge / fewer than 15 orders / fit rms > 3 px | the single-photo fit is not trustworthy |
-| more than 75% of spots saturated | lower the exposure |
-| re-saved at lower resolution | the file is not the camera original |
-| weak spectrum compared with the other photos | fewer outer orders or much less light than the session median |
-| single and multiple-image values disagree | the single-image angle is > 3σ from the combined one |
-| too few outer orders to compare with the reference | fewer than 4 of the fixed outer orders; the single-image value is used |
-
-## Limitations
-- The screen orientation comes from the boards (they disagree by 1.5–3° on the 12-10 data) and the screen is assumed
-  parallel to them; this dominates the absolute error (~0.03°). Rotations are not affected.
-- The grid's horizontal tilt cannot be measured from the spectrum; it enters as a ±2° systematic.
-- Targets are given as pixels by hand; there is no automatic target detection or FARO input yet.
-- The camera must stay fixed: registration corrects only small camera rotations between photos.
-
-## Tests and data
-Photos are never part of the repo. Tests that need them read the folder from `SPECTROTATION_DATA` and are skipped
-otherwise (`$env:SPECTROTATION_DATA="...\upenn12-10"; pytest`, about 3 min). The small fixtures in `tests/fixtures/` are
-built from the 12-10 analysis by `make_fixtures_1210.py`.
-
-## License
-MIT; see [`LICENSE`](LICENSE).
+MIT license ([LICENSE](LICENSE)).

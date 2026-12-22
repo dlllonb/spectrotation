@@ -227,17 +227,20 @@ def cmd_measure(a):
 
 def main(argv=None):
     """Command-line entry point."""
-    ap = argparse.ArgumentParser(prog="spectrotation", description="Wire-grid rotation from diffraction photos.")
+    ap = argparse.ArgumentParser(
+        prog="spectrotation",
+        description="Wire-grid angle vs gravity from photos of its diffraction row, a string and FARO points.",
+    )
     ap.add_argument("--version", action="version", version=f"spectrotation {__version__}")
     sub = ap.add_subparsers(dest="cmd")
-    c = sub.add_parser("calibrate", help="camera + screen geometry from ChArUco board photos and a reference photo")
+    c = sub.add_parser("calibrate", help="(earlier method) camera + screen from ChArUco boards and a reference photo")
     c.add_argument("boards", nargs="+")
     c.add_argument("--reference", required=True, help="a photo of the spectrum (the fit start for all photos)")
     c.add_argument("--f-px", type=float, required=True, help="focal length in pixels")
     c.add_argument("--screen-offset-mm", type=float, default=0.0, help="screen surface in front of the board plane")
     c.add_argument("--screen-boards", nargs="*", help="labels of the boards on the screen plane (default: all used)")
     c.add_argument("-o", "--output", default="calibration.json")
-    m = sub.add_parser("measure", help="grid angle from one photo, or the combined result from several")
+    m = sub.add_parser("measure", help="(earlier method) grid angle vs a chord, and rotations, from spectrum photos")
     m.add_argument("calibration")
     m.add_argument("photos", nargs="+")
     m.add_argument("--targets", required=True)
@@ -245,8 +248,17 @@ def main(argv=None):
     m.add_argument("--encoder", help="comparison only")
     m.add_argument("--all-m1", action="store_true", help="also the single-image plot of every photo")
     m.add_argument("-o", "--output", default="spectrotation_out")
+    from .site_cli import register
+
+    register(sub)
     a = ap.parse_args(argv)
-    if a.cmd == "calibrate":
+    if hasattr(a, "func"):
+        try:
+            a.func(a)
+        except (RuntimeError, ValueError, FileNotFoundError) as e:  # a measurement problem: say it plainly
+            print(f"\nspectrotation {a.cmd}: {e}", file=sys.stderr)
+            return 1
+    elif a.cmd == "calibrate":
         cmd_calibrate(a)
     elif a.cmd == "measure":
         cmd_measure(a)

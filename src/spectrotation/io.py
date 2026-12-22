@@ -64,6 +64,8 @@ def load(path, full_size: tuple[int, int] | None = None) -> Photo:
     full_size: the camera's native (width, height). Defaults to the photo's own size, i.e. assumes it is native.
     """
     path = Path(path)
+    if path.suffix.lower() in RAW_SUFFIXES:
+        return _load_raw(path, full_size)
     with Image.open(path) as im:
         exif = im.getexif()
         t = exif.get_ifd(0x8769).get(36867) or exif.get(306)
@@ -72,3 +74,34 @@ def load(path, full_size: tuple[int, int] | None = None) -> Photo:
     h, w = rgb.shape[:2]
     W, H = full_size if full_size is not None else (w, h)
     return Photo(path=path, rgb=rgb, scale=(W / w, H / h), time=t)
+
+
+RAW_SUFFIXES = {".cr3", ".cr2", ".nef", ".arw", ".dng", ".raf", ".orf", ".rw2"}
+
+
+def body_serial(path) -> str | None:
+    """A short hash of the camera body's serial number from the EXIF (tells two cameras of one model apart without
+    writing the serial itself into the results); None if not there."""
+    import hashlib
+
+    try:
+        with Image.open(path) as im:
+            s = str(im.getexif().get_ifd(0x8769).get(0xA431) or "").strip()
+    except Exception:  # raw files and photos without EXIF
+        return None
+    return hashlib.sha256(s.encode()).hexdigest()[:8] if s else None
+
+
+def _load_raw(path: Path, full_size=None) -> Photo:
+    """A camera raw file, developed without in-camera sharpening, noise reduction, lens correction or compression:
+    camera white balance, no auto brightness, the standard tone curve, on the same 0-255 scale as a JPEG (raw
+    saturation reaches 255). The lens is NOT corrected here: a raw needs its own camera model (k1), not the one
+    measured on the camera's JPEGs."""
+    import rawpy
+
+    with rawpy.imread(str(path)) as r:
+        rgb = r.postprocess(use_camera_wb=True, no_auto_bright=True, output_bps=16, user_flip=None)
+    rgb = rgb.astype(np.float32) / 257.0
+    h, w = rgb.shape[:2]
+    W, H = full_size if full_size is not None else (w, h)
+    return Photo(path=path, rgb=rgb, scale=(W / w, H / h), time=None, meta=dict(raw=True))

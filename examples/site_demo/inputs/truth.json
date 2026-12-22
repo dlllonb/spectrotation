@@ -1,0 +1,15 @@
+{
+ "wire_deg": 0.3,
+ "delta_deg": 0.02,
+ "psi_deg": 0.1,
+ "theta_smr_deg": 0.2999999999999999,
+ "photos": [
+  "SYN_0001.png",
+  "SYN_0002.png",
+  "SYN_0003.png",
+  "SYN_0004.png",
+  "SYN_0005.png"
+ ],
+ "dark_photos": [],
+ "nostring_photos": []
+}

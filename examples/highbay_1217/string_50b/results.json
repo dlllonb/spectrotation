@@ -1,0 +1,123 @@
+{
+ "string_vs_wire_normal_deg": 0.015847568851212242,
+ "error_deg": 0.0022185727226408662,
+ "error_unknown_terms": [],
+ "terms_deg": {
+  "photos": 0.0008868712322254608,
+  "colour_channels": 0.0009165329340176851,
+  "speckle": 0.0015704737287180132,
+  "perspective": 0.0005945349276696991,
+  "lens": 0.00024718974630033846,
+  "row_model": 0.00019580154931469682,
+  "string_tracer": 0.00035852212218897075,
+  "row_screen": 0.0004976475476241322
+ },
+ "per_photo_deg": {
+  "IMG_8097": 0.018771443974698626,
+  "IMG_8098": 0.016637924999708235,
+  "IMG_8099": 0.012329550883463228,
+  "IMG_8100": 0.018935219820550558,
+  "IMG_8101": 0.019566917283412574,
+  "IMG_8102": 0.01793861145102578,
+  "IMG_8103": 0.013682936032236852,
+  "IMG_8104": 0.01321011618855647,
+  "IMG_8105": 0.013133267291099288,
+  "IMG_8106": 0.014269700587370815
+ },
+ "channels_deg": {
+  "R": 0.014801321990951946,
+  "G": 0.016508743900983995,
+  "B": 0.016232640661700787
+ },
+ "vs_same_span_chord_deg": 0.010086573155895501,
+ "geometry": {
+  "psi_deg": 0.1156511041817532,
+  "psi_sd": 0.0235874743787503,
+  "along_rms_px": 1.8853462120194115,
+  "across_rms_px": 0.6234048265091194,
+  "string_offset_px": 3.2900926492249396,
+  "string_side": -1,
+  "glare_px": [
+   2289.0,
+   3232.3
+  ],
+  "static_px": 0.21615628471630388,
+  "camera_tilt_deg": [
+   17.362952801004884,
+   -5.946393968668059
+  ],
+  "q": 0.025804788582729433,
+  "R0_px": 4083.381983033111
+ },
+ "checks": [
+  [
+   "warn",
+   "78 % of the spots saturated: lower the exposure"
+  ],
+  [
+   "ok",
+   "zero order (glare) found in every photo"
+  ],
+  [
+   "bad",
+   "string 3 px from the row: on the spots; hang it about 20 px beside them"
+  ],
+  [
+   "ok",
+   "row direction steady to 0.0023 deg between photos"
+  ],
+  [
+   "ok",
+   "string angle scatter 0.0028 deg per photo"
+  ],
+  [
+   "warn",
+   "camera 17.4 / -5.9 deg off square to the screen: corrected, but square it up if you can"
+  ],
+  [
+   "ok",
+   "beam tilt psi 0.116 deg (row curvature)"
+  ],
+  [
+   "ok",
+   "row model fits to 1.9 px rms along the row"
+  ],
+  [
+   "ok",
+   "19 spots off the row in 9 of 10 photos (> 6 x robust rms), not used"
+  ],
+  [
+   "ok",
+   "every spot kept (row screen off): +0.0171 deg (+0.0013)"
+  ]
+ ],
+ "variants_deg": {
+  "every spot kept (row screen off)": 0.017145127914891027
+ },
+ "split": null,
+ "sign": "counterclockwise from the wire normal to the string, as seen from the camera (facing the screen)",
+ "fallbacks": {
+  "string_clicked": false,
+  "tilt_typed": null
+ },
+ "camera": {
+  "f_px": 8784.6,
+  "k1": 0.04246,
+  "k2": 0.0,
+  "name": "Canon EOS RP + RF 50 mm F1.8 (12-14 lab calibration)",
+  "body": "d1e397e2"
+ },
+ "photos": [
+  "IMG_8097",
+  "IMG_8098",
+  "IMG_8099",
+  "IMG_8100",
+  "IMG_8101",
+  "IMG_8102",
+  "IMG_8103",
+  "IMG_8104",
+  "IMG_8105",
+  "IMG_8106"
+ ],
+ "mode": "same photos: row and string in every photo"
+}
