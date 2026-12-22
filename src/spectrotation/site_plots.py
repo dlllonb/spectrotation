@@ -39,24 +39,26 @@ def string_figure(res, title="String vs wire normal"):
         t, s = f.t[use], f.s[use]
         tt = np.linspace(t.min(), t.max(), 400)
         ref = f.across[0] + f.across[1] * tt  # the wire normal
-        row = f.model_s(tt) - ref
+        # across is plotted as -s: the fit's (t, s) frame is mirrored against the camera's view (image y runs down),
+        # so -s draws the screen as the camera sees it, turned to put the row along x (counterclockwise stays so)
+        row = -(f.model_s(tt) - ref)
         y0 = float(row[np.argmin(np.abs(tt))])  # draw the wire normal through the middle of the row
-        ax.plot(tt, row, "-", color="#9a9a9a", lw=1.2)
-        ax.plot(t, s - (f.across[0] + f.across[1] * t), "o", ms=4, color=GREEN)
-        ax.axhline(y0, color="#9a9a9a", ls="--", lw=1)
-        ax.text(tt[len(tt) // 2], y0 + 0.4, "spots and row model", ha="center", va="bottom", fontsize=10, color=GREEN)
+        ax.plot(t, -(s - (f.across[0] + f.across[1] * t)), "o", ms=4, color=GREEN, label="spots")
+        ax.plot(tt, row, "-", color="#9a9a9a", lw=1.2, label="row model")
+        ax.axhline(y0, color="#9a9a9a", ls="--", lw=1, label="wire normal")
         ch = "G" if "G" in base[i].get("string_face", {}) else next(iter(base[i].get("string_face", {})), None)
         if ch:
             ts_, ss_ = f.frame(base[i]["string_face"][ch])
             c = np.polyfit(ts_, ss_, 1)
-            ax.plot(tt, np.polyval(c, tt) - ref, "-", color=INK, lw=2)
-            ax.text(tt[0], np.polyval(c, tt[0]) - ref[0], " string", va="bottom", fontsize=10)
-        ax.text(tt[-1], y0 - 0.4, "wire normal ", ha="right", va="top", fontsize=10, color="#666666")
-        ax.set_xlabel("along the row (px, face-on view; 1 px is about 1 mm)")
+            ax.plot(tt, -(np.polyval(c, tt) - ref), "-", color=INK, lw=2, label="string")
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=4, frameon=False, fontsize=9, handlelength=1.6)
+        ax.set_xlabel("along the row (px, view square to the screen)")
         ax.set_ylabel("across (px, stretched)")
         lit = res.get("lit_photos")
         what = f"row from {res['photos'][i]}, string from {lit[0]}" if lit else f"one photo ({res['photos'][i]})"
-        ax.set_title(f"{what.replace('_', ' ')}, across stretched", fontsize=10, loc="left")
+        ax.set_title(
+            f"{what.replace('_', ' ')}, as the camera sees it, across stretched", fontsize=10, loc="left", pad=20
+        )
         bx = fig.add_axes([0.66, 0.14, 0.31, 0.7])
         names = list(res["per_photo_deg"])
         v = np.array(list(res["per_photo_deg"].values()))
@@ -66,10 +68,9 @@ def string_figure(res, title="String vs wire normal"):
         bx.axhline(m, color=INK, lw=1)
         bx.set_xticks(range(len(v)))
         bx.set_xticklabels([n[-4:] for n in names], rotation=90, fontsize=8)
-        bx.set_xlabel("lit photo (string)" if lit else "photo")
+        bx.set_xlabel(("lit photo (string)" if lit else "photo") + "; band: total error of the mean")
         bx.set_ylabel("string vs wire normal (deg)")
-        bx.text(0.02, 0.97, "band: total error", transform=bx.transAxes, va="top", fontsize=9, color="#666666")
-        bx.set_title(f"{title}: {_pm(m, e)} deg", fontsize=11, loc="right")
+        bx.set_title(f"{title}: {_pm(m, e)} deg", fontsize=11, loc="right", pad=20)
     return fig
 
 
@@ -85,7 +86,15 @@ def budget_figure(terms: dict, total: float, title: str, target: float | None = 
         for j, (lab, v) in enumerate(rows):
             ax.barh(n - j, v, color="#9a9a9a" if "estimate" in lab else navy, height=0.6)
         ax.barh(0, total, color=INK, height=0.7)
-        ax.text(total, 0, f"  {_deg(total)} deg", va="center", fontsize=11)
+        ax.text(
+            total,
+            0,
+            f"  {_deg(total)} deg",
+            va="center",
+            fontsize=11,
+            zorder=5,
+            bbox=dict(facecolor="white", edgecolor="none", pad=1),
+        )
         if target:
             ax.axvline(target, color="#c23b22", ls="--", lw=1.2)
             ax.text(target, n + 0.45, " target", color="#c23b22", ha="left", va="center", fontsize=9)

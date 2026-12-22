@@ -128,7 +128,10 @@ def wires(string_ends, screen_pts, smr_pts, delta_deg, smr_pair=(0, 1)) -> dict:
 def wires_with_errors(
     string_ends, screen_pts, smr_pts, delta_deg, delta_err_deg, point_err_mm=0.02, n_mc=2000, smr_pair=(0, 1), seed=0
 ) -> dict:
-    """wires() plus Monte Carlo errors: FARO point scatter (point_err_mm per axis) and the photo error, separately."""
+    """wires() plus Monte Carlo errors: FARO point scatter (point_err_mm per axis) and the photo error, separately.
+    The FARO part is also split into the string-and-screen points and the SMR points (combine needs to know which
+    part is shared when several hangs use the same SMR points). screen_pts may repeat the string ends: they are then
+    moved together with the ends (one measurement, one draw)."""
     base = wires(string_ends, screen_pts, smr_pts, delta_deg, smr_pair)
     rng = np.random.default_rng(seed)
     keys = ("theta_gravity_deg", "theta_smr_deg")
@@ -138,17 +141,22 @@ def wires_with_errors(
         return dict(zip(keys, v.std(0).tolist()))
 
     E, P, S = (np.asarray(x, float) for x in (string_ends, screen_pts, smr_pts))
-    faro = spread(
-        lambda: wires(
-            E + rng.normal(0, point_err_mm, E.shape),
-            P + rng.normal(0, point_err_mm, P.shape),
-            S + rng.normal(0, point_err_mm, S.shape),
-            delta_deg,
-            smr_pair,
-        )
-    )
+    same = [
+        int(np.argmin(np.linalg.norm(E - p, axis=1))) if np.linalg.norm(E - p, axis=1).min() < 1e-9 else -1 for p in P
+    ]
+
+    def drawn(sd_es, sd_smr):
+        dE = rng.normal(0, sd_es, E.shape)
+        dP = np.array([dE[j] if j >= 0 else rng.normal(0, sd_es, 3) for j in same])
+        return E + dE, P + dP, S + rng.normal(0, sd_smr, S.shape)
+
+    faro = spread(lambda: wires(*drawn(point_err_mm, point_err_mm), delta_deg, smr_pair))
+    ends_screen = spread(lambda: wires(*drawn(point_err_mm, 0.0), delta_deg, smr_pair))
+    smrs = spread(lambda: wires(*drawn(0.0, point_err_mm), delta_deg, smr_pair))
     photo = spread(lambda: wires(E, P, S, delta_deg + rng.normal(0, delta_err_deg), smr_pair))
-    base["errors_deg"] = {k: dict(faro_points=faro[k], photos=photo[k]) for k in keys}
+    base["errors_deg"] = {
+        k: dict(faro_points=faro[k], faro_string_screen=ends_screen[k], faro_smr=smrs[k], photos=photo[k]) for k in keys
+    }
     return base
 
 

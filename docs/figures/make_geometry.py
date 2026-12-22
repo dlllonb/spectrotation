@@ -21,34 +21,34 @@ with style.context():
     # (a) the screen, as the camera sees it
     ax = fig.add_axes([0.02, 0.04, 0.44, 0.86])
     ax.set_xlim(-5.2, 5.2)
-    ax.set_ylim(-1.6, 7.0)
+    ax.set_ylim(-2.3, 7.0)
     ax.set_aspect("equal")
     ax.set_axis_off()
     ax.add_patch(Polygon([[-5, -1.4], [5, -1.4], [5, 6.8], [-5, 6.8]], fc="#f4f4f4", ec=GREY, lw=1))
+    # the wires are near horizontal, so the row runs up and down the screen (as in panel b)
     m = np.arange(-9, 10)
-    t = 0.32 * m * (1 + 0.004 * m**2)
-    x_row, y_row = t, 2.6 + 0.012 * t**2  # the row bends a little (beam tilt psi)
-    ax.plot(x_row, y_row, "o", ms=4, color=GREEN)
-    ax.plot(0, 2.6, "o", ms=13, color=GREEN, alpha=0.35)
-    ax.text(0.15, 2.05, "zero order", fontsize=9, ha="center", va="top", color="#555555")
-    ax.text(-4.6, 2.05, "diffraction row", fontsize=10, color=GREEN, ha="left", va="top")
-    ax.plot([-4.6, 4.6], [2.6, 2.6], "--", color=GREY, lw=1)
-    ax.text(4.65, 2.6, " wire\n normal", fontsize=9, color="#555555", va="center")
-    d = np.radians(4.0)  # the string, angle exaggerated
-    xs = np.array([-4.5, 4.5])
-    ax.plot(xs, 3.6 + np.tan(d) * xs, "-", color=NAVY, lw=2)
-    ax.text(-4.4, 3.6 - np.tan(d) * 4.4 + 0.3, "string", fontsize=10, color=NAVY)
-    y0 = 3.6 - np.tan(d) * 4.5
-    ax.plot([-4.5, 0.5], [y0, y0], ":", color=GREY, lw=1.2)
-    ax.add_patch(Arc((-4.5, y0), 9.0, 9.0, theta1=0, theta2=4.0, color=RED, lw=1.8))
-    ax.text(0.1, y0 + 0.08, r"$\delta$", fontsize=14, color=RED, va="bottom")
-    sq = np.array([[-3.9, 4.6], [-2.5, 4.6], [-2.5, 6.0], [-3.9, 6.0]])
+    t = 0.27 * m * (1 + 0.004 * m**2)
+    xc, yc = 1.0, 2.7
+    ax.plot(xc + 0.012 * t**2, yc + t, "o", ms=4, color=GREEN)  # the row bends a little (beam tilt psi)
+    ax.plot(xc, yc, "o", ms=13, color=GREEN, alpha=0.35)
+    ax.text(xc + 0.45, yc, "zero order", fontsize=9, ha="left", va="center", color="#555555")
+    ax.text(xc + 0.45, -0.3, "diffraction row", fontsize=10, color=GREEN, ha="left", va="center")
+    ax.plot([xc, xc], [-1.2, 6.6], "--", color=GREY, lw=1)
+    ax.text(xc + 0.15, 6.45, "wire normal", fontsize=9, color="#555555", va="center")
+    d = np.radians(4.0)  # the string, angle exaggerated; counterclockwise of the wire normal (top leans left)
+    yb, yt, xb = -1.0, 6.4, -0.6
+    ax.plot([xb, xb - np.tan(d) * (yt - yb)], [yb, yt], "-", color=NAVY, lw=2)
+    ax.text(xb - np.tan(d) * (yt - yb) - 0.2, yt - 0.2, "string", fontsize=10, color=NAVY, ha="right", va="top")
+    ax.plot([xb, xb], [yb, 3.2], ":", color=GREY, lw=1.2)
+    ax.add_patch(Arc((xb, yb), 8.4, 8.4, theta1=90, theta2=94.0, color=RED, lw=1.8))
+    ax.text(xb - 0.25, 3.25, r"$\delta$", fontsize=14, color=RED, ha="right", va="bottom")
+    sq = np.array([[2.6, 4.6], [4.0, 4.6], [4.0, 6.0], [2.6, 6.0]])
     ax.add_patch(Polygon(sq, fc="none", ec=NAVY, lw=1.6))
-    ax.text(-2.3, 5.3, "printed square\n(camera tilt)", fontsize=9, va="center")
+    ax.text(3.3, 4.4, "printed square\n(camera tilt)", fontsize=9, ha="center", va="top")
     ax.set_title("(a) the screen, seen from the camera", fontsize=11, loc="left")
     ax.text(
         0,
-        -0.9,
+        -1.95,
         r"photos give $\delta$: string vs wire normal, counterclockwise +",
         fontsize=10,
         ha="center",
@@ -58,7 +58,7 @@ with style.context():
     # (b) the chain, from the side
     bx = fig.add_axes([0.52, 0.04, 0.46, 0.86])
     bx.set_xlim(-0.5, 10.5)
-    bx.set_ylim(-1.6, 7.0)
+    bx.set_ylim(-2.3, 7.0)
     bx.set_aspect("equal")
     bx.set_axis_off()
     bx.add_patch(Polygon([[0.2, 1.0], [0.9, 1.0], [0.9, 1.6], [0.2, 1.6]], fc=GREY, ec="none"))

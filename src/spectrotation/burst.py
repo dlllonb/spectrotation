@@ -116,14 +116,26 @@ def extract_split(dark_paths, lit_paths, marks: Marks, camera: Camera, laser="gr
     return dark, lit
 
 
+def _line_angles(rows) -> np.ndarray:
+    """Row directions (deg), taken modulo 180 about the first one: a line has no sense, and atan2 jumps at +-180."""
+    a = np.array([np.degrees(np.arctan2(r.direction[1], r.direction[0])) for r in rows])
+    return (a - a[0] + 90.0) % 180.0 - 90.0 + a[0]
+
+
 def _pose_check(dark, lit, value):
     """Did the camera move between the dark and the lit frames? The row's direction and the glare in the lit frames
     (laser on) against the dark frames. A turn of the camera about its axis adds to the string angle one for one."""
     seen = [d for d in lit if d.row is not None]
     if not seen:
-        return [("warn", "pose not checked: no row in the lit frames (keep the laser on while taking them)")], {}
-    ang = lambda ds: np.array([np.degrees(np.arctan2(d.row.direction[1], d.row.direction[0])) for d in ds])  # noqa: E731
-    ad, al = ang(dark), ang(seen)
+        return [
+            (
+                "warn",
+                "pose not checked: no row in the lit frames, so the pose term is unknown "
+                "(keep the laser on while taking them)",
+            )
+        ], {}
+    both = _line_angles([d.row for d in dark] + [d.row for d in seen])
+    ad, al = both[: len(dark)], both[len(dark) :]
     sd_d = float(ad.std(ddof=1)) if len(ad) > 1 else 0.003
     sd_l = max(float(al.std(ddof=1)) if len(al) > 1 else sd_d, sd_d)
     err = float(np.hypot(sd_d / np.sqrt(len(ad)), sd_l / np.sqrt(len(al))))
@@ -332,14 +344,28 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None)
         terms["perspective"] = float(np.hypot(*sh))
     else:
         terms["perspective"] = float("nan")
+
+    def normal_k(ks):  # the square refitted with the same lens change
+        if normal is None or not planes:
+            return normal
+        nk = np.mean([rectify.normal_with_lens(p, camera, ks) for p in planes], 0)
+        return nk / np.linalg.norm(nk)
+
     lens = [
-        _summary(_angles(data, gated, camera, normal, k_scale=1 + s * camera.k1_err, lit=lit, p_start=ps))["value"]
+        _summary(
+            _angles(
+                data, gated, camera, normal_k(1 + s * camera.k1_err), k_scale=1 + s * camera.k1_err, lit=lit, p_start=ps
+            )
+        )["value"]
         for s in (1, -1)
     ]
     terms["lens"] = abs(lens[0] - lens[1]) / 2
+    # row model: the orders beyond 15 left out, and one q (lambda / period) for the whole burst instead of a free q in
+    # each photo (the burst's mean q: the laser and the grid set it, and it does not change between frames)
+    q_burst = float(np.mean([r["fit"].params[4] for r in base]))
     mod = [
         _summary(_angles(data, gated, camera, normal, max_order=15, lit=lit, p_start=ps))["value"],
-        _summary(_angles(data, gated, camera, normal, q_fixed=conical.Q_NOMINAL, lit=lit, p_start=ps))["value"],
+        _summary(_angles(data, gated, camera, normal, q_fixed=q_burst, lit=lit, p_start=ps))["value"],
     ]
     terms["row_model"] = float(max(abs(m - S["value"]) for m in mod))
     gv = []
@@ -375,6 +401,14 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None)
         except RuntimeError:
             variants["every spot kept (row screen off)"] = float("nan")
     terms["row_screen"] = float(np.ptp(screen) / 2)
+    pc = []
+    if split is not None:  # a turn of the camera between the dark and lit frames enters one for one: its measured
+        # value and error are the term (a turn too large is flagged bad by the check)
+        pc, split["pose"] = _pose_check(data, lit, S["value"])
+        pose = split["pose"]
+        terms["camera pose, dark vs lit frames"] = (
+            float(np.hypot(pose["turn_deg"], pose["turn_err_deg"])) if pose else float("nan")
+        )
     tot = float(np.sqrt(np.nansum(np.array(list(terms.values())) ** 2)))
     chord = _summary(base, "vs_chord")
     fits = [r["fit"] for r in base]
@@ -390,8 +424,15 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None)
         R0_px=float(np.mean([f.params[1] for f in fits])),
     )
     checks = _checks(data, base, S if split is None else dict(S, photo_sd=split["string_photo_sd"]), geo, planes)
+    if camera.k1 == 0 and camera.k2 == 0:
+        checks.append(
+            (
+                "warn",
+                "the camera has no lens distortion set, so the lens term is 0: use a preset (--camera) or measure the "
+                "lens once with `spectrotation lens`",
+            )
+        )
     if split is not None:
-        pc, split["pose"] = _pose_check(data, lit, S["value"])
         checks = pc + checks
         if len(lit) < 3:
             checks.append(
@@ -495,8 +536,7 @@ def _checks(data, base, S, geo, planes):
             )
         )
     if len(data) > 1:
-        ang = [np.degrees(np.arctan2(d.row.direction[1], d.row.direction[0])) for d in data]
-        sd = float(np.std(ang, ddof=1))
+        sd = float(np.std(_line_angles([d.row for d in data]), ddof=1))
         out.append(
             (
                 "ok" if sd < 0.003 else "warn",

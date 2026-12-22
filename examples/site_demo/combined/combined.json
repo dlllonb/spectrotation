@@ -1,14 +1,16 @@
 {
  "theta_gravity_deg": {
   "key": "theta_gravity_deg",
-  "mean_deg": 0.300511757612804,
-  "error_deg": 0.002826133323347387,
-  "stat_deg": 0.001577031883423587,
+  "mean_deg": 0.3009094616734415,
+  "error_deg": 0.0028504089834572085,
+  "stat_deg": 0.0005054261200329665,
   "scale": 1.0,
   "chi2": 0.0,
   "ndf": 0,
-  "camera_chi2": 1.3812764061219116e-05,
+  "camera_chi2": 2.2699907705090347e-06,
   "camera_ndf": 1,
+  "perspective_averaged": false,
+  "smr_points_shared": true,
   "hangs": [
    {
     "files": [
@@ -16,13 +18,16 @@
      "burst2/wires.json"
     ],
     "label": "burst1 + burst2",
-    "value_deg": 0.300511757612804,
-    "error_deg": 0.001577031883423587,
+    "value_deg": 0.3009094616734415,
+    "error_deg": 0.0005054261200329665,
     "cameras": 2
    }
   ],
   "terms": {
-   "hangs (1, scatter-checked)": 0.001577031883423587,
+   "one hang (no scatter test)": 0.0005054261200329665,
+   "photos: lens, row model, row screen (same each hang)": 0.0005678832320108727,
+   "photos: perspective (string on one side of the row)": 0.0014305456413737031,
+   "FARO SMR points (same points each hang)": 2.0581858749026348e-05,
    "string sag (estimate)": 0.0015,
    "FARO level (estimate)": 0.001,
    "drift (estimate)": 0.001,
@@ -33,14 +38,16 @@
  },
  "theta_smr_deg": {
   "key": "theta_smr_deg",
-  "mean_deg": 0.3005117555187119,
-  "error_deg": 0.004478318370318839,
-  "stat_deg": 0.003558839055919105,
+  "mean_deg": 0.30090945957934934,
+  "error_deg": 0.004491565216300862,
+  "stat_deg": 0.0005092838010398852,
   "scale": 1.0,
   "chi2": 0.0,
   "ndf": 0,
-  "camera_chi2": 1.321745843382899e-05,
+  "camera_chi2": 2.0289446537542484e-06,
   "camera_ndf": 1,
+  "perspective_averaged": false,
+  "smr_points_shared": true,
   "hangs": [
    {
     "files": [
@@ -48,13 +55,16 @@
      "burst2/wires.json"
     ],
     "label": "burst1 + burst2",
-    "value_deg": 0.3005117555187119,
-    "error_deg": 0.003558839055919105,
+    "value_deg": 0.30090945957934934,
+    "error_deg": 0.0005092838010398852,
     "cameras": 2
    }
   ],
   "terms": {
-   "hangs (1, scatter-checked)": 0.003558839055919105,
+   "one hang (no scatter test)": 0.0005092838010398852,
+   "photos: lens, row model, row screen (same each hang)": 0.0006006700676701837,
+   "photos: perspective (string on one side of the row)": 0.0015131384389824015,
+   "FARO SMR points (same points each hang)": 0.003142355109875581,
    "string sag (estimate)": 0.0015,
    "drift (estimate)": 0.001,
    "screen flatness (estimate)": 0.0008,

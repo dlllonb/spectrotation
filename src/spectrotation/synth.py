@@ -84,6 +84,7 @@ class Scene:
         u_s = _rot(n_scr, self.delta_deg) @ u_wn  # camera counterclockwise = about the normal toward it
         across = _unit(np.cross(n_scr, u_s))
         mid = zero + self.string_offset_mm * across
+        mid = mid - ((mid - g0) @ u_s) * u_s  # hung as the site guide says: both ends equally far from the beam spot
         L = 1600.0
         string = np.array([mid - L * u_s, mid + L * u_s])
         sq_c = zero - 300.0 * across + 600 * u_wn
@@ -97,7 +98,8 @@ class Scene:
         look = R_off @ look
         cpos = zero - self.camera_dist_mm * look
         z = _unit(look)
-        x = _unit(np.cross(z, -UP))  # image x to the right, y down: up on the screen is up in the photo
+        x = _unit(np.cross(z, -UP))  # this camera is rolled 180 deg (up on the screen is down in the photo); delta does
+        # not depend on the roll (tested by turning the photos), the sign of psi does (only its size is used)
         y = np.cross(z, x)
         Rc = np.array([x, y, z])
         smr = np.array(
@@ -270,6 +272,7 @@ def make_burst(out_dir, n_photos=5, scene: Scene | None = None, seed=0, n_dark=0
         named = [("string_low", sc["string"][0]), ("string_high", sc["string"][1])]
         named += [(f"screen{i + 1}", p) for i, p in enumerate(sc["square"])]
         named += [(f"grid{i + 1}", p) for i, p in enumerate(sc["smr"])]
+        named += [("beam_spot", scene.grid_centre)]  # where the beam passes through the grid
         for name, p in named:
             fh.write(f"{name},{p[0]:.4f},{p[1]:.4f},{p[2]:.4f}\n")
     ref = sc["smr"][1] - sc["smr"][0]

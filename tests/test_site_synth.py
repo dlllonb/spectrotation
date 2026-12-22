@@ -23,7 +23,7 @@ def test_string_vs_wire_normal(site):
     out, truth, res = site
     assert res["string_vs_wire_normal_deg"] == pytest.approx(truth["delta_deg"], abs=0.002)
     assert np.sign(res["string_vs_wire_normal_deg"]) == np.sign(truth["delta_deg"])
-    assert res["geometry"]["psi_deg"] == pytest.approx(truth["psi_deg"], abs=0.03)
+    assert abs(res["geometry"]["psi_deg"]) == pytest.approx(truth["psi_deg"], abs=0.03)  # its sign follows the image
 
 
 def test_wires_vs_gravity_and_smrs(site):
@@ -147,6 +147,77 @@ def test_combine_two_cameras_share_the_faro_error(tmp_path):
     assert far["scale"] > 5
 
 
+def test_combine_keeps_shared_errors(tmp_path):
+    """Errors that are the same for every hang (lens, row model, the SMR points when every hang uses the same ones,
+    the perspective when the string stays on one side) are added once, not averaged down over the hangs."""
+    from spectrotation.site_cli import combine
+
+    def put(name, v, ends, side, smr):
+        e = dict(
+            photos=0.0015,
+            faro_points=0.003,
+            faro_string_screen=0.001,
+            faro_smr=float(np.sqrt(0.003**2 - 0.001**2)),
+            photos_parts=dict(independent=0.001, perspective=0.001, common=0.0005),
+        )
+        w = dict(
+            wires=dict(theta_gravity_deg=v, errors_deg=dict(theta_gravity_deg=e)),
+            theta_gravity_budget=dict(terms={}),
+            string_ends_mm=ends,
+            smr_mm=smr,
+            string_side=side,
+        )
+        f = tmp_path / name
+        f.write_text(json.dumps(w))
+        return f
+
+    smr = [[0, 0, 0], [500, 0, 0], [500, 0, 500], [0, 0, 500]]
+    hangs = [[[0, k, 0], [4000, k, 10]] for k in range(4)]
+    one_side = combine([put(f"h{k}.json", 0.300, hangs[k], 1, smr) for k in range(4)])
+    t = one_side["terms"]
+    assert t["FARO SMR points (same points each hang)"] == pytest.approx(np.sqrt(0.003**2 - 0.001**2))
+    assert t["photos: lens, row model, row screen (same each hang)"] == pytest.approx(0.0005)
+    assert t["photos: perspective (string on one side of the row)"] == pytest.approx(0.001)
+    assert one_side["stat_deg"] == pytest.approx(np.hypot(0.001, 0.001) / 2)
+    # the string on both sides: the perspective averages down; SMRs re-measured each hang: they average down too
+    moved = [[[x + k, y, z] for x, y, z in smr] for k in range(4)]
+    both = combine([put(f"g{k}.json", 0.300, hangs[k], (-1) ** k, moved[k]) for k in range(4)])
+    assert set(both["terms"]) == {"hangs (4, scatter-checked)", "photos: lens, row model, row screen (same each hang)"}
+    assert both["stat_deg"] == pytest.approx(np.sqrt(0.001**2 + 0.001**2 + 0.001**2 + 0.003**2 - 0.001**2) / 2)
+
+
+def test_line_angles_wrap():
+    """Row directions near +-180 deg (a row pointing left) are one line, not two 360 deg apart."""
+    from types import SimpleNamespace
+
+    rows = [
+        SimpleNamespace(direction=np.array([np.cos(np.radians(a)), np.sin(np.radians(a))]))
+        for a in (179.999, -179.999, 0.001)
+    ]
+    a = burst._line_angles(rows)
+    assert np.ptp(a) == pytest.approx(0.002, abs=1e-9)
+
+
+def test_principal_point_of_the_other_orientation_is_refused():
+    from spectrotation.camera import Camera
+
+    cam = Camera(f_px=8000, cx=3120, cy=2080)  # measured on landscape 6240 x 4160 frames
+    assert cam.centre((6240, 4160))[0] == 3120
+    with pytest.raises(ValueError, match="orientation"):
+        cam.centre((4160, 6240))
+
+
+def test_row_model_term_with_another_q(tmp_path):
+    """A red laser (or another grid) has another q: the row-model variant fixes q at the burst's own value, so the
+    term stays small instead of measuring the difference from the green-laser q."""
+    truth = synth.make_burst(tmp_path, n_photos=3, scene=synth.Scene(q=0.0307), seed=4)
+    paths = [tmp_path / p for p in truth["photos"]]
+    res, _ = burst.measure_burst(paths, tmp_path / "marks.json", tmp_path / "camera.json", log=lambda *a: None)
+    assert res["geometry"]["q"] == pytest.approx(0.0307, rel=0.01)
+    assert res["terms_deg"]["row_model"] < 0.0005
+    assert res["string_vs_wire_normal_deg"] == pytest.approx(truth["delta_deg"], abs=3 * res["error_deg"])
+
+
 def test_row_only_burst(tmp_path):
     from spectrotation import synth
 
@@ -157,7 +228,7 @@ def test_row_only_burst(tmp_path):
         sorted(tmp_path.glob("SYN_*.png")), m, str(tmp_path / "camera.json"), log=lambda *a: None
     )
     assert "string_vs_wire_normal_deg" not in res
-    assert res["psi_deg"] == pytest.approx(truth["psi_deg"], abs=0.01)
+    assert abs(res["psi_deg"]) == pytest.approx(truth["psi_deg"], abs=0.01)
     assert res["error_deg"] < 0.002
 
 

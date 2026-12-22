@@ -15,17 +15,18 @@ conda env create -f environment.yml && conda activate spectrotation    # install
 pip install -e .[raw]          # instead of the line above: into any Python >= 3.10 environment
 spectrotation demo -o demo     # a synthetic burst with a known answer, and the commands to try on it
 ```
+For a site without internet, install before you go (or copy the environment with `conda pack`).
 
 ## At the site
-Each step is one command. Each prints its checks (ok / warn / bad, with what to do) and writes a figure.
+Each step is one command that writes a figure; check and string also print checks (ok / warn / bad, with what to do).
 The [site guide](docs/site_guide.md) says what to photograph for each step and how to read the results.
 
 | Step | Command | What it gives |
 |---|---|---|
-| 1. Set up | `spectrotation check photo.JPG --marks marks.json` | one photo: spots found, saturation, string offset, camera tilt (`check.png`) |
-| 2. Mark | `spectrotation mark photo.JPG` | click the zero order, a spot far along the row, two points on the string, the square's corners (`marks.json`, once per camera pose) |
+| 1. Mark | `spectrotation mark photo.JPG` | click the zero order, a spot far along the row, two points on the string, the square's corners (`marks.json`, once per camera pose) |
+| 2. Check | `spectrotation check photo.JPG --marks marks.json` | one photo: spots found, saturation, string offset, camera tilt (`check.png`) |
 | 3. Photos | `spectrotation string photos/*.JPG --marks marks.json -o hang1` | the string vs the wire normal, ± its error, with an error budget (`string_vs_wire_normal.png`, `string_budget.png`, `results.json`) |
-| 4. FARO | `spectrotation wires faro.csv --photos hang1/results.json --string end1 end2 --smrs g1 g2 g3 g4 --screen s1 -o hang1` | wires vs gravity and vs the SMRs, with the full budget (`wires.json`, `budget_*.png`) |
+| 4. FARO | `spectrotation wires faro.csv --photos hang1/results.json --string end1 end2 --smrs g1 g2 g3 g4 --screen s1 s2 s3 s4 --beam-spot b -o hang1` | wires vs gravity and vs the SMRs, with the full budget (`wires.json`, `budget_*.png`) |
 | 5. Repeat | `spectrotation combine hang*/wires.json -o all` | one number from several hangs and cameras, the scatter test, the total error |
 | Grid settings | `spectrotation encoder faro.csv --encoder encoder.csv` | rotation per setting from the SMRs, and the encoder map |
 
@@ -33,7 +34,7 @@ Camera presets: `--camera eos-rp-50mm` (default) or `eos-rp-16mm`; another camer
 
 ## Where it stands
 - **Tested:** every command on synthetic bursts with known answers (`pytest`), including bursts with the camera turned
-  or the string clicked by hand; on the 12-17 high-bay photos it agrees with the frozen analysis
+  or the string clicked by hand ([range tested](docs/figures/validated_range.png)); on the 12-17 high-bay photos it agrees with the frozen analysis
   ([`examples/highbay_1217`](examples/highbay_1217/README.md)).
 - **Estimated:** wires vs gravity to about 0.003° at the site (target 0.005°); the photos part is measured, the
   FARO, level and drift parts are estimates.

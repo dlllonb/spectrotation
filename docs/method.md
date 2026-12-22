@@ -21,7 +21,8 @@
   turned into the view square to the screen before any angle is taken, after the lens distortion is removed.
 - **Row model:** in the face-on view the orders lie at `t_n = t_f + R0 tan(θ_n − θ_f)` along the row, with
   `sin θ_n = σ + n q`, and at `s = a + b t + S ρ_n` across it (`conical.py`). The direction `(1, b)` is the wire
-  normal; `S = sin ψ`, ψ the beam's tilt out of the plane perpendicular to the wires. The orders are numbered by a
+  normal; `S = sin ψ`, ψ the beam's tilt out of the plane perpendicular to the wires (its sign follows the image
+  direction of the row, so only |ψ| is used). The orders are numbered by a
   walk out from the zero order, renumbered per side if the fit says a gap was missed.
 - **String:** traced in each colour channel as short chunks (`strings.py`), masked where it passes spots, gated to
   the line common to the burst (the string and the camera do not move within a burst). δ is the angle from `(1, b)`
@@ -36,14 +37,19 @@
 | colour channels | spread of the R, G, B results (each channel is a separate trace of the string) |
 | speckle | the spot pattern's texture that repeats in every photo at this camera pose (it does not average down): its size from the burst-mean residuals, carried to the row direction |
 | perspective | the screen normal moved by its error (from the square's edges, Monte Carlo), about each axis |
-| lens | k1 (and k2) changed by their stated error |
-| row model | q fixed to nominal, and only the inner 15 orders, vs the full fit |
+| lens | k1 (and k2) changed by their stated error, in the spots, the string and the square's fit together |
+| row model | one q for the whole burst (its mean) instead of a free q per photo, and only the inner 15 orders, vs the full fit |
 | string tracer | three gate widths around the burst line |
 | row screen | the off-row cut at 4 × and 10 × the robust rms instead of 6 × |
+| camera pose (split bursts) | the turn measured between the dark and lit frames, with its error, in quadrature |
 
-Then `wires` adds the FARO point scatter (Monte Carlo on every point) and the site-plan estimates for what one burst
-cannot see: string sag, FARO level, drift, screen flatness, beam vs rotation axis, string standoff (and SMR seating
-for the SMR angle). The estimates come from the 12-14 and 12-17 data; replace them with `--estimates` when measured.
+A term that cannot be found (no square and no typed tilt, no row in the lit frames) is reported as unknown and the
+checks say the error is incomplete. A camera without lens distortion set gets a warning: its lens term is 0.
+
+Then `wires` adds the FARO point scatter (Monte Carlo on every point; each string end is drawn once, though it
+serves both the string and the screen plane) and the site-plan estimates for what one burst cannot see: string sag,
+FARO level, drift, screen flatness, beam vs rotation axis, string standoff (and SMR seating for the SMR angle). The
+estimates come from the 12-14 and 12-17 data; replace them with `--estimates` when measured.
 
 ## In formulas
 ```
@@ -60,7 +66,13 @@ w     = u_wn × n_grid                        wire direction (n_grid from the SM
 
 ## Combining (`combine`)
 Two cameras on one hang share the FARO string: they are averaged first, with one FARO error, and compared on their
-photo errors alone. Hangs are then averaged; if they scatter more than their errors (χ²/ndf > 1), the error is scaled
-up by √(χ²/ndf), never down. The site-plan estimates are common to all hangs and are added once.
+photo errors. Hangs are then averaged with the errors that change from hang to hang (photos, colour channels,
+speckle, string tracer, the FARO string and screen points); if they scatter more than these errors
+(χ²/ndf > 1), the error is scaled up by √(χ²/ndf), never down. Errors that are the same for every hang are added
+once, not averaged down:
+- lens, row model and row screen (one camera, one row);
+- perspective, unless the string was hung on both sides of the row (its first order then cancels);
+- the FARO SMR points, when every hang uses the same SMR points;
+- the site-plan estimates.
 
 The earlier 12-10 method (ChArUco calibration, grid angle vs a chord) is described in [earlier_method.md](earlier_method.md).

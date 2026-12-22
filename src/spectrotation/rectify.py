@@ -157,11 +157,12 @@ def plane_from_rectangles(photo, camera, rectangles, tol_deg=0.02, n_mc=300, see
     normals, errs, per, notes = [], [], [], []
     for k, quad in enumerate(rectangles):
         quad = np.asarray(quad, float)
-        fits = []
+        fits, raw = [], []
         for i in range(4):
             pts = _edge_points(gray, quad[i], quad[(i + 1) % 4])
             if len(pts) < 20:
                 raise RuntimeError(f"rectangle {k + 1}, side {i + 1}: edge not found near the marked corners")
+            raw.append(pts)
             fits.append(_tls_line(camera.undistort(pts, size)))
         lines = [f[0] for f in fits]
         n0 = _normal_from_lines(lines)
@@ -179,7 +180,16 @@ def plane_from_rectangles(photo, camera, rectangles, tol_deg=0.02, n_mc=300, see
         e = mc[:, :2].std(0)
         normals.append(n0)
         errs.append(e)
-        per.append(dict(normal=n0.tolist(), err=e.tolist(), edge_points=[f[3] for f in fits]))
+        per.append(dict(normal=n0.tolist(), err=e.tolist(), edge_points=[f[3] for f in fits], raw_edges=raw, size=size))
+    n, err = _combine_normals(normals, errs)
+    if len(normals) > 1:
+        N = np.array(normals)
+        notes.append("rectangles' normals differ by %.3f / %.3f deg (x / y)" % tuple(np.degrees(np.ptp(N[:, :2], 0))))
+    tilt = (float(np.degrees(np.arctan2(n[0], -n[2]))), float(np.degrees(np.arctan2(n[1], -n[2]))))
+    return Plane(normal=n, normal_err=err, tilt_deg=tilt, per_rectangle=per, notes=notes)
+
+
+def _combine_normals(normals, errs):
     W = np.array([1.0 / np.maximum(e, 1e-9) ** 2 for e in errs])
     N = np.array(normals)
     nxy = (W * N[:, :2]).sum(0) / W.sum(0)
@@ -187,11 +197,20 @@ def plane_from_rectangles(photo, camera, rectangles, tol_deg=0.02, n_mc=300, see
     if len(N) > 1:
         spread = N[:, :2].std(0, ddof=1) / np.sqrt(len(N))
         err = np.hypot(err, spread)  # rectangles disagree more than their fits say: carry the spread
-        notes.append("rectangles' normals differ by %.3f / %.3f deg (x / y)" % tuple(np.degrees(np.ptp(N[:, :2], 0))))
     nz = -np.sqrt(max(1 - (nxy**2).sum(), 0.0))
-    n = np.array([nxy[0], nxy[1], nz])
-    tilt = (float(np.degrees(np.arctan2(n[0], -n[2]))), float(np.degrees(np.arctan2(n[1], -n[2]))))
-    return Plane(normal=n, normal_err=err, tilt_deg=tilt, per_rectangle=per, notes=notes)
+    return np.array([nxy[0], nxy[1], nz]), err
+
+
+def normal_with_lens(plane: Plane, camera, k_scale: float) -> np.ndarray:
+    """The plane's normal refitted from its stored edge points with the lens distortion scaled by k_scale (the lens
+    term of the budget moves the square's fit as well as the spots and the string). A typed plane is returned as is."""
+    per = [r for r in plane.per_rectangle if "raw_edges" in r]
+    if not per or len(per) != len(plane.per_rectangle):
+        return plane.normal
+    normals = [
+        _normal_from_lines([_tls_line(camera.undistort(p, r["size"], k_scale))[0] for p in r["raw_edges"]]) for r in per
+    ]
+    return _combine_normals(normals, [np.asarray(r["err"]) for r in per])[0]
 
 
 def rotation_to_face(normal) -> np.ndarray:

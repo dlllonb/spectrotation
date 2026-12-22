@@ -1,57 +1,94 @@
 {
  "wires": {
-  "theta_gravity_deg": 0.30051715296576714,
-  "theta_smr_deg": 0.30051715087167497,
+  "theta_gravity_deg": 0.30090735613266617,
+  "theta_smr_deg": 0.300907354038574,
   "smr_pair": [
    0,
    1
   ],
   "wire_direction": [
-   0.9996454902473573,
-   0.026103434136388087,
-   0.005244478468648147
+   0.9996454570053649,
+   0.026103338147549827,
+   0.005251288041029258
   ],
   "wire_normal_on_screen": [
-   -0.005013483628197268,
-   -0.008906806112920272,
-   0.9999477655291684
+   -0.005020289811253402,
+   -0.008907046609322025,
+   0.9999477292393391
   ],
   "grid_normal_vs_horizontal_deg": 0.8000001960456854,
-  "screen_normal_vs_horizontal_deg": 0.49999999866946726,
+  "screen_normal_vs_horizontal_deg": 0.5000002093234109,
   "errors_deg": {
    "theta_gravity_deg": {
-    "faro_points": 0.0005128551485197808,
-    "photos": 0.002081217944715878
+    "faro_points": 0.0005049156630776922,
+    "faro_string_screen": 0.0004990617343108235,
+    "faro_smr": 2.0581857994610386e-05,
+    "photos": 0.002080878186531373,
+    "photos_parts": {
+     "independent": 0.00011849298074118073,
+     "perspective": 0.0019979533505760016,
+     "common": 0.0005693819891946825
+    }
    },
    "theta_smr_deg": {
-    "faro_points": 0.003215767149429871,
-    "photos": 0.0021275701179651178
+    "faro_points": 0.0032739933703611083,
+    "faro_string_screen": 0.0005022126402425626,
+    "faro_smr": 0.0031423551098802506,
+    "photos": 0.0022010180450020476,
+    "photos_parts": {
+     "independent": 0.0001253341932773857,
+     "perspective": 0.0021133055294410823,
+     "common": 0.0006022553558532211
+    }
    }
   }
  },
  "string": {
   "tilt_deg": 0.5959980820808538,
-  "lean_azimuth_deg": -120.97376386837924,
+  "lean_azimuth_deg": -120.97376386837882,
   "length_mm": 3200.0000252962595
  },
  "photos": "burst1/results.json",
  "faro": "faro.csv",
  "string_ends_mm": [
   [
-   -113.479,
-   4010.5685,
-   -464.1092
+   -114.0099,
+   4009.684,
+   -364.934
   ],
   [
-   -130.6096,
-   3982.0288,
-   2735.7177
+   -131.1405,
+   3981.1443,
+   2834.8929
   ]
  ],
+ "smr_mm": [
+  [
+   -250.6082,
+   19.9532,
+   1450.3945
+  ],
+  [
+   249.2205,
+   33.0417,
+   1450.3945
+  ],
+  [
+   249.0377,
+   40.0204,
+   950.4432
+  ],
+  [
+   -250.7909,
+   26.9319,
+   950.4432
+  ]
+ ],
+ "string_side": -1,
  "theta_gravity_budget": {
   "terms": {
-   "photos (string vs wire normal)": 0.002081217944715878,
-   "FARO points": 0.0005128551485197808,
+   "photos (string vs wire normal)": 0.002080878186531373,
+   "FARO points": 0.0005049156630776922,
    "string sag (estimate)": 0.0015,
    "FARO level (estimate)": 0.001,
    "drift (estimate)": 0.001,
@@ -59,12 +96,12 @@
    "beam vs rotation axis (estimate)": 0.0006,
    "string standoff (estimate)": 0.0005
   },
-  "total": 0.0031771824840211224
+  "total": 0.0031756879339763975
  },
  "theta_smr_budget": {
   "terms": {
-   "photos (string vs wire normal)": 0.0021275701179651178,
-   "FARO points": 0.003215767149429871,
+   "photos (string vs wire normal)": 0.0022010180450020476,
+   "FARO points": 0.0032739933703611083,
    "string sag (estimate)": 0.0015,
    "drift (estimate)": 0.001,
    "screen flatness (estimate)": 0.0008,
@@ -72,6 +109,14 @@
    "string standoff (estimate)": 0.0005,
    "SMR seating (estimate)": 0.0017
   },
-  "total": 0.004717808067970806
+  "total": 0.004790982469556023
+ },
+ "beam_spot_check": {
+  "r1_mm": 4305.7615425740905,
+  "r2_mm": 4305.76155431686,
+  "length_mm": 3200.0000252962595,
+  "mm_per_m": 3.669615551284276e-06,
+  "psi_deg": 0.09763804705125108,
+  "chord_bias_size_deg": 3.5829392244346046e-10
  }
 }

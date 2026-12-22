@@ -27,7 +27,15 @@ class Camera:
     def centre(self, size) -> np.ndarray:
         """Principal point for an image of size (width, height)."""
         w, h = size
-        return np.array([w / 2.0 if self.cx is None else self.cx, h / 2.0 if self.cy is None else self.cy])
+        c = np.array([w / 2.0 if self.cx is None else self.cx, h / 2.0 if self.cy is None else self.cy])
+        if abs(c[0] - w / 2) > 0.1 * w or abs(c[1] - h / 2) > 0.1 * h:
+            raise ValueError(
+                f"the camera's principal point ({c[0]:.0f}, {c[1]:.0f}) is far from the centre of this {w}x{h} photo: "
+                "was it measured on photos of the other orientation (portrait vs landscape)? Photos are used upright; "
+                "remove cx and cy from the camera file (the image centre is then used) or measure them on "
+                "upright photos"
+            )
+        return c
 
     def undistort(self, uv, size, scale: float = 1.0) -> np.ndarray:
         """Pixels -> undistorted normalised coordinates (X/Z, Y/Z). `scale` multiplies k1 and k2 (for the budget)."""
