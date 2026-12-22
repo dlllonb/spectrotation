@@ -123,6 +123,8 @@ straightened by its own model, not by a chord), but hang it better next time. Th
 the ones marked "(estimate)" are the site plan's estimates (string sag, FARO level, drift, ...), to be replaced by
 measured values with `--estimates terms.json` when you have them, e.g. `{"string sag": 0.0008}`. The names are
 string sag, FARO level, drift, screen flatness, beam vs rotation axis, string standoff and (vs the SMRs) SMR seating.
+SMR seating stays in even when the SMRs were re-seated (the re-seats do not see the ball's centring or the nest
+offsets); if their scatter is larger than the FARO error it is counted in the points too, which errs on the safe side.
 
 ## 4. Repeat and combine
 Re-hang the string 5 times (different people, alternate sides of the row), moving each camera a few cm between hangs

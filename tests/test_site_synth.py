@@ -303,6 +303,21 @@ def test_combine_wrap_and_unequal_shared_errors(tmp_path):
         ]
     )
     assert abs(abs(c["mean_deg"]) - 89.9995) < 1e-6 and c["stat_deg"] < 0.002
+    # the bursts and hangs are reported on the mean's side of the wrap (the figure draws them together)
+    assert all(abs(b["value_deg"] - c["mean_deg"]) < 0.01 for b in c["bursts"])
+    assert all(abs(h["value_deg"] - c["mean_deg"]) < 0.01 for h in c["hangs"])
+    at90 = combine(
+        [
+            _wires_file(tmp_path / "x1.json", 90.0, h[0], parts=parts),
+            _wires_file(tmp_path / "x2.json", 90.0 - 1e-9, h[1], parts=parts),
+        ]
+    )
+    assert at90["mean_deg"] == pytest.approx(90.0)  # (-90, 90]
+    w = json.loads((tmp_path / "x1.json").read_text())
+    w["wires"]["errors_deg"]["theta_gravity_deg"]["photos_parts"]["lens"] = float("nan")
+    (tmp_path / "x1.json").write_text(json.dumps(w))
+    with pytest.raises(ValueError, match="not usable"):
+        combine([tmp_path / "x1.json", tmp_path / "x2.json"])
     hangs = [[[0, k, 0], [4000, k, 10]] for k in range(4)]
     files = []
     for k in range(4):

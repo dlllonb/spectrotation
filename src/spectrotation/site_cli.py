@@ -363,10 +363,20 @@ def combine(files, key="theta_gravity_deg"):
         )
     v = _unwrap([r["value"] for r in rows])
     R = _shares(rows)
+    for r in rows:
+        bad = [k for k, x in r["sig"].items() if not np.isfinite(x) or x < 0]
+        if bad or sum(r["sig"].values()) <= 0:
+            raise ValueError(
+                f"{r['file']}: error parts {bad or 'all zero'} are not usable: rerun string and wires on it"
+            )
     Ck = {k: R[k] * np.outer(*[[r["sig"][k] for r in rows]] * 2) for k in R}
     C = sum(Ck.values())
     wt = _weights(C)
-    mean = float((wt @ v + 90.0) % 180.0 - 90.0)  # v unwrapped above; the mean back in (-90, 90]
+    # v is unwrapped about the first burst; the mean goes back into (-90, 90], and everything reported (bursts, hang
+    # means) moves with it by the same shift, so the figure and combined.json stay on one side of the wrap
+    raw_mean = float(wt @ v)
+    mean = 90.0 - (90.0 - raw_mean) % 180.0
+    shift = mean - raw_mean
     chi2 = _chi2(v, wt, C)
     ndf = len(v) - 1
     var = float(wt @ C @ wt)
@@ -376,7 +386,7 @@ def combine(files, key="theta_gravity_deg"):
         idx = [i for i, r in enumerate(rows) if r["hang"] == h]
         sub = C[np.ix_(idx, idx)]
         w_h = _weights(sub)
-        m = float((w_h @ v[idx] + 90.0) % 180.0 - 90.0)
+        m = float(w_h @ v[idx]) + shift
         c2 = _chi2(v[idx], w_h, sub)
         cam_chi2 += c2
         cam_ndf += len(idx) - 1
@@ -414,7 +424,7 @@ def combine(files, key="theta_gravity_deg"):
                 file=r["file"],
                 label=Path(r["file"]).parent.name or Path(r["file"]).stem,
                 hang=hang_keys.index(r["hang"]) + 1,
-                value_deg=float(v[i]),
+                value_deg=float(v[i] + shift),
                 error_deg=float(np.sqrt(C[i, i])),
             )
             for i, r in enumerate(rows)
