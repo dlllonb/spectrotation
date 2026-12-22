@@ -6,8 +6,7 @@ burst as it is), each with the fix. Try the commands first on `spectrotation dem
 answer).
 
 **The day in short.** For each hang of the string:
-1. Stretch the string between two fixings beside the row, about 9 mm from the spots (it need not be plumb: the FARO
-   measures its direction).
+1. Hang the string beside the row, about 9 mm from the spots, its ends equally far from the beam spot (section 1).
 2. Each camera: mark one photo (once per pose), check it, then take 20 frames without touching the camera.
 3. `spectrotation string` on the frames.
 4. FARO the string ends, the screen, the grid SMRs and the beam spot; `spectrotation wires`.
@@ -18,9 +17,10 @@ Re-hang 5 times, then `spectrotation combine`. Write down the times and the enco
 - **Camera:** a preset exists for the Canon EOS RP with 50 mm and 16 mm lenses (`--camera eos-rp-50mm`, `eos-rp-16mm`;
   the presets are for the camera's JPEGs). For another camera or for raw files, measure the lens once: photograph a
   straightedge or a taut thread near the frame borders, then
-  `spectrotation lens photo.JPG --line X0 Y0 X1 Y1 [--line ...] -o camera.json` (`--dark-line` for a thin dark line).
-  Look at `lens_lines.png`: the points found must follow one edge along its whole length. Building edges are not
-  straight enough (a door edge in the 12-17 hall bowed by 20 px).
+  `spectrotation lens photo.JPG --line X0 Y0 X1 Y1 [--line ...] -o camera.json` (`--dark-line` for a thin dark line;
+  X0 Y0 X1 Y1 are the pixel coordinates of the line's two ends, read off the cursor in the `mark` window or any image
+  viewer). Look at `lens_lines.png`: the points found must follow one edge along its whole length; building edges are
+  not straight enough. Use the same `--camera` for `check`, `string` and `lens` (the camera tilt depends on it).
 - **Printed square:** black on white, sharp edges, taped flat on the screen beside the row. It measures the camera's
   tilt, and its size sets the perspective term. With the 50 mm lens at 4 m (string 20 px from the row):
 
@@ -32,13 +32,13 @@ Re-hang 5 times, then `spectrotation combine`. Write down the times and the enco
 
   Use 400 mm or more, or one square on each side of the row (their tilts are averaged). The term averages down over
   the hangs when the string alternates sides of the row. The 16 mm lens would need a 1 m square: use the 50 mm lens
-  for the string. (From the package's plane fit, with a print accurate to 0.02° per side and 0.2 px edge noise:
-  [`docs/figures/square_rule.py`](figures/square_rule.py); the 12-17 window, about 1000 px, agrees.)
+  for the string ([how these were found](figures/square_rule.py)).
 
 ## 1. Set up the camera and the string, mark, check
-Stretch the string between two fixings (top and bottom) beside the row. It need not
-be plumb or parallel to the row to better than a degree or so: the photos measure its small angle to the row, and the
-FARO measures its direction in the room.
+Stretch the string between two fixings (top and bottom) beside the row, flat on the screen. It need not be plumb or
+parallel to the row to better than a degree or so: the photos measure its small angle to the row, and the FARO
+measures its direction in the room. Move one fixing until both ends are equally far from the beam spot on the grid
+(within 5 mm per m of string, measured with the FARO).
 
 Shoot one photo and mark it:
 ```
@@ -51,7 +51,7 @@ that pose; mark again whenever the camera moves. Raw files need their own marks 
 
 Then check it:
 ```
-spectrotation check photo.JPG --marks marks.json -o check.png
+spectrotation check photo.JPG --marks marks.json -o check.png      # add --camera if not the 50 mm preset
 ```
 | Line | ok when | if not |
 |---|---|---|
@@ -78,26 +78,17 @@ It prints δ (the string's angle to the wire normal) ± its error, the checks, a
 | string angle scatter per photo | under 0.01° | the string moved (air, touch): wait, retake |
 | row model fits along the row | under 3 px rms | over 5 px: orders misnumbered (glare spots?) or too few spots; look at the picture |
 | beam tilt psi | measured | reported for the hang check in step 3 |
-| spots off the row | at most 3 per photo | false spots, usually glare merged into an order |
-| every spot kept | close to the result | a check, not a correction: if it differs by more than the error, look at the red × in the picture |
+| spots off the row (only when some were set aside) | at most 3 per photo | false spots, usually glare merged into an order |
+| every spot kept (likewise) | close to the result | a check, not a correction: if it differs by more than the error, look at the red × in the picture |
 
 **Why the same frames:** camera shake moves the row and the string together, so it cancels in their difference. On the
-12-17 photos the photos term was 0.0009° with 10 shared frames, and twice that with the row and the string in separate
-frames.
-
-Frame counts (from the 12-17 scatter; the photos term only, other terms do not shrink with frames):
-
-| Burst | photos term |
-|---|---|
-| 10 frames, string and spots in each | 0.0009° |
-| 20 frames, string and spots in each | 0.0006° |
-| 20 dark + 2 lit (string only in the lit frames) | 0.0023° |
-| 20 dark + 20 lit | 0.0009° |
+12-17 photos the photos term was 0.0009° with 10 shared frames (0.0006° with 20), and twice that with the row and the
+string in separate frames.
 
 **When the square does not show in the dark frames:** take 2-5 frames with the lights on, without moving the camera,
 and add `--square-photos lit/*.JPG`.
 
-**When the string only shows with the lights on:** take as many lit frames as dark ones, with the laser still on (the
+**When the string only shows with the lights on:** take as many lit frames as dark ones (20 + 2 would give 0.0023°), with the laser still on (the
 row in the lit frames checks that the camera did not move between the two sets), mark with
 `spectrotation mark dark.JPG --lit lit.JPG`, and run
 `spectrotation string lit/*.JPG --row-photos dark/*.JPG --marks marks.json -o hang1`.
@@ -110,18 +101,25 @@ the string does not pull the spot centres.
 - **The string is not traced** (bad "string not found"): `spectrotation mark photo.JPG --string-points` and click 6-10
   points along the string. Its error comes from the click scatter.
 - **No square in view:** `--tilt-deg A B` with the camera tilt `check` printed on an earlier photo from the same pose
-  (or measured another way), and `--tilt-err` its error (default 0.5°).
+  (run with the same `--camera`), and `--tilt-err` its error (default 0.5°).
 
 ## 3. Add the FARO: wires vs gravity and vs the SMRs
-FARO the two string ends (3 shots each), at least one more point on the screen, the grid SMRs (re-seat each 4 times),
-and the beam spot on the grid. Export the points as CSV `name,x,y,z` (mm, z up) or the CAM2 text export. Repeated
-shots under one name are averaged, and their scatter is the point's error.
+Level the FARO first (z must be gravity; the checklist's level plane and reversal check), then shoot:
+- the two string ends, 3 shots each, at the string's axis where it leaves each fixing (correct for the SMR or probe
+  radius in the FARO software). **Not yet tried on a real string:** how best to probe it is open;
+- 3 or more points on the screen, spread out and away from the string line (they set the screen plane);
+- the grid SMRs, re-seating each 4 times;
+- the beam spot on the grid (a few mm is enough: it is only used for the hang check).
+
+Export the points as CSV `name,x,y,z` (mm, z up) or the CAM2 text export. Repeated shots under one name are averaged;
+each point's error is `--point-err-mm` (default 0.02 mm), or the scatter of its shots / √n if larger.
 ```
-spectrotation wires faro.csv --photos hang1/results.json --string end_low end_high \
+spectrotation wires faro.csv --photos hang1/results.json --string end1 end2 \
     --smrs grid1 grid2 grid3 grid4 --screen screen1 screen2 screen3 --beam-spot spot -o hang1
 ```
-It prints the wire angle vs gravity and vs the line grid1 → grid2, each ± its full error, and the hang check: the
-string ends should be within 5 mm per m of the same distance from the beam spot. The budget figures list every term;
+It prints the wire angle vs gravity and vs the line through the first two SMRs (either order), each ± its full error,
+and the hang check (ends equally far from the beam spot to 5 mm per m): on warn the result still stands (the row is
+straightened by its own model, not by a chord), but hang it better next time. The budget figures list every term;
 the ones marked "(estimate)" are the site plan's estimates (string sag, FARO level, drift, ...), to be replaced by
 measured values with `--estimates terms.json` when you have them, e.g. `{"string sag": 0.0008}`. The names are
 string sag, FARO level, drift, screen flatness, beam vs rotation axis, string standoff and (vs the SMRs) SMR seating.
@@ -132,13 +130,16 @@ Re-hang the string 5 times (different people, alternate sides of the row), movin
 ```
 spectrotation combine hang*/wires.json -o all
 ```
-Two cameras on the same hang are recognised from their shared FARO string ends (the same `wires` FARO points, to
-0.1 mm): they are averaged first and compared on their photo errors. If the ends are shot again between the cameras,
-the two count as separate hangs. Give `combine` one burst per camera per hang: repeated bursts from one camera pose
-share their perspective, speckle and lens errors, and would be averaged as if they did not. The hangs must agree
-within their errors; if they do not, the error is scaled up (never down) and the printout says so. The lens,
-row-model and SMR-point errors are the same for every hang and are not averaged down; the perspective error is, but
-only if the string was hung on both sides of the row: alternate the sides.
+`combine` works out which errors the bursts share and does not average those down:
+- two cameras on one hang (the same FARO string-end points) share the FARO string error; if the ends are shot again
+  between the cameras, the two count as separate hangs;
+- bursts from one camera pose (same camera, zero order within 5 px) share the speckle;
+- bursts from one camera share the lens, and the perspective, which cancels only as far as the string was hung on
+  both sides of the row: alternate the sides;
+- every burst shares the row model, and the SMR points when the hangs use the same ones.
+
+The bursts must agree within their errors; if they do not, the error is scaled up (never down) and the printout says
+so.
 
 ## 5. Grid settings and the encoder
 At each setting FARO the SMRs (points named `<setting>_grid1` ... `_grid4`) and write down the encoder reading in
@@ -147,7 +148,7 @@ At each setting FARO the SMRs (points named `<setting>_grid1` ... `_grid4`) and 
 spectrotation encoder faro.csv --encoder encoder.csv -o encoder
 ```
 gives the grid rotation per setting from the SMRs, the encoder map (FARO minus encoder vs angle) and flags settings
-that sit off the map.
+that sit off the map. It also prints the grid's wobble: how far its plane swings off the rotation axis per setting.
 
 ## What to write down
 Time, encoder reading (also a photo of the readout), which camera, which side of the row the string is on, who hung

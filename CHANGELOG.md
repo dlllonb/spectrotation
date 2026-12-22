@@ -13,7 +13,9 @@ photos and FARO tracker points. Commands: `check`, `mark`, `string`, `wires`, `c
 - **wires:** wires vs gravity and vs the SMRs, FARO point errors by Monte Carlo, the site-plan estimates as named terms;
   `--beam-spot` checks the hang.
 - **combine:** several hangs and cameras; cameras sharing a FARO string count its error once and are tested against
-  each other; the error is scaled up, never down, when the hangs scatter.
+  each other; errors that are the same for every hang (lens, row model, shared SMR points, the perspective when the
+  string stays on one side of the row) are added once, not averaged down; the error is scaled up, never down, when
+  the hangs scatter.
 - **encoder:** rotation per setting from the SMRs and the encoder map, with settings off the map flagged.
 - **lens:** k1 (k2) from straight lines, following one edge, with a picture of the points used.
 - Raw files (optional `rawpy`), synthetic bursts with known answers, tests on the 12-17 high-bay photos.

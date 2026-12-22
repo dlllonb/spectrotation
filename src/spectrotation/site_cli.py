@@ -101,25 +101,35 @@ def cmd_string(a):
     print(f"wrote {out}")
 
 
-# Photo terms that are the same for every hang taken with one camera and one row (combine does not average them down):
-# the lens, the row model and the row screen. The perspective term averages down only when the string is hung on both
-# sides of the row (its first order then cancels); otherwise it is common too.
-COMMON_PHOTO_TERMS = ("lens", "row_model", "row_screen")
+# The burst's photo error in parts, by what each part is shared with (combine builds the covariance between bursts
+# from these): each burst alone; the camera pose (speckle: the spot texture repeats at one pose); the pose, and the
+# camera when the string stays on one side of the row (perspective); the camera (lens); every burst (row model and
+# row screen: one row, one laser).
+PHOTO_PARTS = {
+    "speckle": ("speckle",),
+    "perspective": ("perspective", "perspective (typed tilt)"),
+    "lens": ("lens",),
+    "row": ("row_model", "row_screen"),
+}
 
 
 def _photo_split(terms: dict) -> dict:
-    """The burst's error terms (deg) in three parts: independent from hang to hang, perspective, common."""
     q = lambda ks: float(np.sqrt(sum(terms[k] ** 2 for k in ks if np.isfinite(terms[k]))))  # noqa: E731
-    persp = [k for k in terms if k.startswith("perspective")]
-    common = [k for k in terms if k in COMMON_PHOTO_TERMS]
-    rest = [k for k in terms if k not in persp + common]
-    return dict(independent=q(rest), perspective=q(persp), common=q(common))
+    named = [k for ks in PHOTO_PARTS.values() for k in ks]
+    out = {part: q([k for k in ks if k in terms]) for part, ks in PHOTO_PARTS.items()}
+    return dict(burst=q([k for k in terms if k not in named]), **out)
 
 
 def _est(path, base):
+    """The site-plan estimates, with the measured values from --estimates (a JSON {name: deg}) in their place."""
     est = dict(base)
     if path:
-        est.update(json.load(open(path)))
+        given = json.load(open(path))
+        names = set(ESTIMATES_GRAVITY) | set(ESTIMATES_SMR)
+        unknown = sorted(set(given) - names)
+        if unknown:
+            raise ValueError(f"--estimates: unknown term(s) {unknown}; the names are {sorted(names)}")
+        est.update({k: float(v) for k, v in given.items() if k in base})
     return est
 
 
@@ -140,12 +150,23 @@ def cmd_wires(a):
     smr = [pts[n].xyz for n in a.smrs]
     if ph.get("error_unknown_terms"):
         print(f"  [bad ] the photos' error leaves out unknown terms: {', '.join(ph['error_unknown_terms'])}")
-    w = faro.wires_with_errors(ends, screen, smr, ph["string_vs_wire_normal_deg"], ph["error_deg"], a.point_err_mm)
+    # each point's error: the FARO's (--point-err-mm), or the scatter of its repeated shots / sqrt(n) if larger
+    perr = lambda n: max(a.point_err_mm, float(np.sqrt(np.mean(pts[n].sd ** 2)) / np.sqrt(pts[n].n)))  # noqa: E731
+    errs = (
+        [perr(n) for n in a.string],
+        [perr(n) for n in list(a.string) + list(a.screen or [])],
+        [perr(n) for n in a.smrs],
+    )
+    w = faro.wires_with_errors(
+        ends, screen, smr, ph["string_vs_wire_normal_deg"], ph["error_deg"], a.point_err_mm, point_errs=errs
+    )
+    summary_point_errs = dict(zip(list(a.string) + list(a.screen or []) + list(a.smrs), errs[1] + errs[2]))
     tilt = faro.string_vs_vertical(ends[0], ends[1])
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
     split = _photo_split(ph["terms_deg"])
-    off = ph.get("geometry", {}).get("string_offset_px")
+    geo = ph.get("geometry", {})
+    cam = ph.get("camera", {})
     summary = dict(
         wires=w,
         string=tilt,
@@ -153,7 +174,10 @@ def cmd_wires(a):
         faro=Path(a.faro).name,
         string_ends_mm=[list(e) for e in ends],
         smr_mm=[list(p) for p in smr],
-        string_side=int(np.sign(off)) if off is not None and np.isfinite(off) else 0,
+        string_side=geo.get("string_side", 0),  # +1 right of the row as seen in the upright photo, -1 left, 0 unknown
+        camera_id=f"{cam.get('name', '')} {cam.get('f_px', 0):.0f}",
+        glare_px=geo.get("glare_px"),
+        point_err_mm=summary_point_errs,
     )
     for key in ("theta_gravity_deg", "theta_smr_deg"):  # the photo error in parts, scaled from delta to this angle
         r = w["errors_deg"][key]["photos"] / ph["error_deg"] if ph["error_deg"] > 0 else 1.0
@@ -163,7 +187,7 @@ def cmd_wires(a):
         ("theta_smr_deg", "Wires vs SMRs", ESTIMATES_SMR),
     ):
         terms = {
-            "photos (string vs wire normal)": w["errors_deg"][key]["photos"],
+            "string vs wire normal (all photo terms)": w["errors_deg"][key]["photos"],
             "FARO points": w["errors_deg"][key]["faro_points"],
         }
         est = _est(a.estimates, est0)
@@ -193,87 +217,143 @@ def cmd_wires(a):
     print(f"wrote {out}")
 
 
-def combine(files, key="theta_gravity_deg"):
-    """Several hangings (and cameras) of the string: one value, the scatter tests, and the total error.
+TERM_LABELS = {
+    "burst": "photos, each burst",
+    "speckle": "speckle (per camera pose)",
+    "perspective": "perspective (per camera)",
+    "lens": "lens (per camera)",
+    "row": "row model and row screen",
+    "faro_ss": "FARO string and screen points",
+    "faro_smr": "FARO SMR points",
+}
 
-    Files that share the FARO string end points (two cameras on one hang) are one hang: their photo values are
-    averaged first, their FARO string-and-screen error is counted once, and the cameras are compared with each other on
-    their photo errors (the camera test). The hangs are then averaged with the errors that change from hang to hang.
-    Errors that do not are added once, at the end, not averaged down:
-    - the photo terms that stay with the camera and the row (lens, row model, row screen);
-    - the perspective term, unless the string was hung on both sides of the row (its first order then cancels);
-    - the FARO SMR points, when every hang uses the same SMR points;
-    - the site-plan estimates.
-    When the hangs (or the cameras) scatter more than their errors (chi2/ndf > 1), the error of the mean is scaled up
-    by sqrt(chi2/ndf), never down."""
-    rows = []
-    for f in files:
-        w = json.load(open(f))
-        e = w["wires"]["errors_deg"][key]
-        ends = w.get("string_ends_mm")
-        hang = json.dumps(np.round(np.asarray(ends, float), 3).tolist()) if ends is not None else str(f)
-        parts = e.get("photos_parts", dict(independent=e["photos"], perspective=0.0, common=0.0))
-        rows.append(
-            dict(
-                file=str(f),
-                hang=hang,
-                value=w["wires"][key],
-                ind=parts["independent"],
-                persp=parts["perspective"],
-                com=parts["common"],
-                faro_ss=e.get("faro_string_screen", e["faro_points"]),
-                faro_smr=e.get("faro_smr", 0.0),
-                smr=json.dumps(np.round(np.asarray(w.get("smr_mm", []), float), 3).tolist()),
-                side=w.get("string_side", 0),
-            )
+
+def _read_wires(f, key):
+    w = json.load(open(f))
+    e = w["wires"]["errors_deg"][key]
+    parts = e.get("photos_parts")
+    old = parts is None
+    if old:  # a wires.json from before the parts were stored: everything counted as this burst's own
+        parts = dict(burst=e["photos"], speckle=0.0, perspective=0.0, lens=0.0, row=0.0)
+    ss, smr = e.get("faro_string_screen", e["faro_points"]), e.get("faro_smr", 0.0)
+    k = e["faro_points"] / np.hypot(ss, smr) if np.hypot(ss, smr) > 0 else 1.0  # the parts add up to the total
+    rnd = lambda x: json.dumps(np.round(np.asarray(x, float), 3).tolist()) if x is not None else str(f)  # noqa: E731
+    return dict(
+        file=str(f),
+        value=w["wires"][key],
+        sig=dict(parts, faro_ss=ss * k, faro_smr=smr * k),
+        hang=rnd(w.get("string_ends_mm")),
+        smr=rnd(w.get("smr_mm")),
+        camera=w.get("camera_id") or str(f),
+        glare=np.asarray(w["glare_px"], float) if w.get("glare_px") is not None else None,
+        side=w.get("string_side", 0) or 1,  # unknown: counted as one side (the perspective does not cancel)
+        old=old,
+    )
+
+
+def _shares(rows) -> dict:
+    """For each error part, the correlation matrix between the bursts (1: the same error; side x side for the
+    perspective, which flips sign with the side of the row the string is on)."""
+    n = len(rows)
+    same = lambda k: np.array([[float(r[k] == q[k]) for q in rows] for r in rows])  # noqa: E731
+    cam = same("camera")
+
+    def pose(r, q):
+        return r["camera"] == q["camera"] and (
+            r["file"] == q["file"]
+            or (r["glare"] is not None and q["glare"] is not None and np.linalg.norm(r["glare"] - q["glare"]) < 5.0)
         )
-    both_sides = {1, -1} <= {r["side"] for r in rows}
-    same_smr = len({r["smr"] for r in rows}) == 1 and len(rows) > 1
+
+    side = np.array([r["side"] for r in rows], float)
+    return dict(
+        burst=np.eye(n),
+        speckle=np.array([[float(pose(r, q)) for q in rows] for r in rows]),
+        perspective=cam * np.outer(side, side),
+        lens=cam,
+        row=np.ones((n, n)),
+        faro_ss=same("hang"),
+        faro_smr=same("smr"),
+    )
+
+
+def _inv(C):
+    return np.linalg.inv(C + np.eye(len(C)) * 1e-12 * np.trace(C) / len(C))
+
+
+def _chi2(v, w, C):
+    """chi2 of the residuals from the weighted mean, with their own covariance (rank n - 1; exact for any weights)."""
+    P = np.eye(len(v)) - np.outer(np.ones(len(v)), w)
+    r = P @ v
+    return float(r @ np.linalg.pinv(P @ C @ P.T, rcond=1e-10) @ r)
+
+
+def _weights(R, sig, idx):
+    """Least-squares weights for the bursts idx. A shared error enters at its mean size over the bursts that share it
+    (and the perspective without its sign): with sizes that differ a little, a fully shared error would otherwise be
+    'cancelled' by weights of opposite sign (e.g. +4 and -3 on two bursts of one pose). Inverse-variance weights if any
+    weight still comes out negative."""
+    Cw = np.zeros((len(idx), len(idx)))
+    for k, Rk in R.items():
+        Rk = np.abs(Rk[np.ix_(idx, idx)])
+        s = np.array([sig[k][i] for i in idx])
+        sbar = Rk @ s / Rk.sum(1)
+        Cw += Rk * np.outer(sbar, sbar)
+    wt = _inv(Cw) @ np.ones(len(idx))
+    if (wt < 0).any():
+        wt = 1 / np.diag(Cw)
+    return wt / wt.sum()
+
+
+def combine(files, key="theta_gravity_deg"):
+    """Several bursts (hangs of the string, cameras): one value, the scatter tests, and the total error.
+
+    Each burst's error is split into parts by what it is shared with: the burst alone (photos, colour channels,
+    string tracer); its camera pose (speckle); its camera (lens; the perspective, with the sign of the side of the
+    row the string is on, so it cancels when the string alternates sides); every burst (row model, row screen); its
+    hang (the FARO string and screen points: two cameras on one hang share them); the SMR points (shared when the
+    hangs use the same ones). From these the covariance between the bursts is built, and the mean is the
+    least-squares mean with that covariance; each part's share of the error is listed. The bursts must agree within
+    their errors (chi2 over all bursts, and between cameras on the same hang); if they do not, the error is scaled up
+    by sqrt(chi2/ndf), never down. The site-plan estimates are the same for every burst and are added at the end."""
+    rows = [_read_wires(f, key) for f in files]
+    v = np.array([r["value"] for r in rows])
+    R = _shares(rows)
+    Ck = {k: R[k] * np.outer(*[[r["sig"][k] for r in rows]] * 2) for k in R}
+    C = sum(Ck.values())
+    # the weights do not lean on the perspective's sign or on small differences between shared errors (_weights); the
+    # error uses the true covariance, so the perspective cancels only as far as the sides balance
+    sig = {k: [r["sig"][k] for r in rows] for k in R}
+    wt = _weights(R, sig, list(range(len(rows))))
+    mean = float(wt @ v)
+    chi2 = _chi2(v, wt, C)
+    ndf = len(v) - 1
+    var = float(wt @ C @ wt)
+    hang_keys = list(dict.fromkeys(r["hang"] for r in rows))
     hangs, cam_chi2, cam_ndf = [], 0.0, 0
-    for h in dict.fromkeys(r["hang"] for r in rows):
-        g = [r for r in rows if r["hang"] == h]
-        e_cam = np.array([np.hypot(r["ind"], r["persp"]) for r in g])  # cameras differ in their lens view too
-        wp = 1 / e_cam**2
-        vals = np.array([r["value"] for r in g])
-        m = float(np.sum(wp * vals) / wp.sum())
-        cam_chi2 += float(np.sum(wp * (vals - m) ** 2))
-        cam_ndf += len(g) - 1
-        col = {k: np.array([r[k] for r in g]) for k in ("ind", "persp", "com", "faro_ss", "faro_smr")}
-        hh = {k: float(np.sqrt(np.sum((wp * col[k]) ** 2)) / wp.sum()) for k in ("ind", "persp")}  # independent
-        hh |= {k: float(np.sum(wp * col[k]) / wp.sum()) for k in ("com", "faro_ss", "faro_smr")}  # shared
-        own = (
-            [hh["ind"], hh["faro_ss"]] + ([hh["persp"]] if both_sides else []) + ([] if same_smr else [hh["faro_smr"]])
-        )
+    for h in hang_keys:
+        idx = [i for i, r in enumerate(rows) if r["hang"] == h]
+        sub = C[np.ix_(idx, idx)]
+        w_h = _weights(R, sig, idx)
+        m = float(w_h @ v[idx])
+        c2 = _chi2(v[idx], w_h, sub)
+        cam_chi2 += c2
+        cam_ndf += len(idx) - 1
         hangs.append(
             dict(
-                files=[r["file"] for r in g],
+                files=[rows[i]["file"] for i in idx],
+                label=" + ".join(Path(rows[i]["file"]).parent.name or Path(rows[i]["file"]).stem for i in idx),
                 value_deg=m,
-                error_deg=float(np.sqrt(np.sum(np.square(own)))),
-                cameras=len(g),
+                error_deg=float(np.sqrt(w_h @ sub @ w_h)),
+                cameras=len(idx),
             )
-            | hh
         )
-    v = np.array([h["value_deg"] for h in hangs])
-    e = np.array([h["error_deg"] for h in hangs])
-    wt = 1 / e**2
-    mean = float(np.sum(wt * v) / wt.sum())
-    err_stat = float(1 / np.sqrt(wt.sum()))
-    ndf = len(v) - 1
-    chi2 = float(np.sum(wt * (v - mean) ** 2))
     scale = float(np.sqrt(max(chi2 / ndf, 1.0))) if ndf > 0 else 1.0
     cam_scale = float(np.sqrt(max(cam_chi2 / cam_ndf, 1.0))) if cam_ndf > 0 else 1.0
     scale = max(scale, cam_scale)
-    shared = lambda k: float(np.sum(wt * np.array([h[k] for h in hangs])) / wt.sum())  # noqa: E731
-    label = f"hangs ({len(v)}, scatter-checked)" if ndf > 0 else "one hang (no scatter test)"
-    terms = {label: err_stat * scale}
-    if len(rows) > 1:
-        terms["photos: lens, row model, row screen (same each hang)"] = shared("com")
-        if not both_sides:
-            terms["photos: perspective (string on one side of the row)"] = shared("persp")
-        if same_smr:
-            terms["FARO SMR points (same points each hang)"] = shared("faro_smr")
-    else:  # one burst: its own budget, as wires gave it
-        terms[label] = float(np.sqrt(err_stat**2 + rows[0]["com"] ** 2 + rows[0]["persp"] ** 2 * (not both_sides)))
+    terms = {TERM_LABELS[k]: float(np.sqrt(max(wt @ Ck[k] @ wt, 0.0))) for k in Ck}
+    terms = {k: t for k, t in terms.items() if t > 1e-9}  # parts that cancel or are absent
+    if scale > 1:
+        terms["scatter beyond the errors"] = float(np.sqrt(scale**2 - 1) * np.sqrt(var))
     bud = json.load(open(files[0]))[key.replace("_deg", "_budget")]["terms"]
     terms |= {k: v_ for k, v_ in bud.items() if "(estimate)" in k}
     total = float(np.sqrt(sum(t**2 for t in terms.values())))
@@ -281,24 +361,25 @@ def combine(files, key="theta_gravity_deg"):
         key=key,
         mean_deg=mean,
         error_deg=total,
-        stat_deg=err_stat,
+        stat_deg=float(np.sqrt(var)),
         scale=scale,
         chi2=chi2,
         ndf=ndf,
         camera_chi2=cam_chi2,
         camera_ndf=cam_ndf,
-        perspective_averaged=both_sides,
-        smr_points_shared=same_smr,
-        hangs=[
+        weights=dict(zip([r["file"] for r in rows], wt.tolist())),
+        bursts=[
             dict(
-                files=h["files"],
-                label=" + ".join(Path(f).parent.name or Path(f).stem for f in h["files"]),
-                value_deg=h["value_deg"],
-                error_deg=h["error_deg"],
-                cameras=h["cameras"],
+                file=r["file"],
+                label=Path(r["file"]).parent.name or Path(r["file"]).stem,
+                hang=hang_keys.index(r["hang"]) + 1,
+                value_deg=float(v[i]),
+                error_deg=float(np.sqrt(C[i, i])),
             )
-            for h in hangs
+            for i, r in enumerate(rows)
         ],
+        old_files=[r["file"] for r in rows if r["old"]],
+        hangs=hangs,
         terms=terms,
     )
 
@@ -313,23 +394,26 @@ def cmd_combine(a):
     for key, label in (("theta_gravity_deg", "Wires vs gravity"), ("theta_smr_deg", "Wires vs SMRs")):
         c = combine(a.files, key)
         res[key] = c
-        p = 1 - __import__("scipy.stats", fromlist=["chi2"]).chi2.cdf(c["chi2"], c["ndf"]) if c["ndf"] else float("nan")
+        from scipy.stats import chi2 as chi2_dist
+
+        nh, nb = len(c["hangs"]), len(c["weights"])
         print(
-            f"{label}: {c['mean_deg']:+.4f} +- {c['error_deg']:.4f} deg from {len(c['hangs'])} hang"
-            + ("s " if len(c["hangs"]) > 1 else " ")
+            f"{label}: {c['mean_deg']:+.4f} +- {c['error_deg']:.4f} deg from {nh} hang{'s' if nh > 1 else ''}, "
+            f"{nb} burst{'s' if nb > 1 else ''}"
             + (
-                f"(scatter chi2 {c['chi2']:.1f} for {c['ndf']}, p = {p:.2f}"
+                f" (bursts agree: chi2 {c['chi2']:.1f} for {c['ndf']}, p = {1 - chi2_dist.cdf(c['chi2'], c['ndf']):.2f}"
                 if c["ndf"]
-                else "(one hang: no scatter test"
+                else " (one burst: no scatter test"
             )
-            + (f"; hangs scatter more than their errors: error scaled x{c['scale']:.2f})" if c["scale"] > 1 else ")")
+            + (f"; they scatter more than their errors: error scaled x{c['scale']:.2f})" if c["scale"] > 1 else ")")
         )
         if c["camera_ndf"]:
-            pc = 1 - __import__("scipy.stats", fromlist=["chi2"]).chi2.cdf(c["camera_chi2"], c["camera_ndf"])
             print(
-                f"  cameras on the same hang: chi2 {c['camera_chi2']:.1f} for {c['camera_ndf']} "
-                f"(photo errors only), p = {pc:.2f}"
+                f"  bursts on the same hang: chi2 {c['camera_chi2']:.1f} for {c['camera_ndf']}, "
+                f"p = {1 - chi2_dist.cdf(c['camera_chi2'], c['camera_ndf']):.2f}"
             )
+        if c["old_files"]:
+            print(f"  [warn] {len(c['old_files'])} wires.json from an earlier version: rerun wires on them")
         save(site_plots.combine_figure(c, label), out / f"combined_{key[6:-4]}.png")
         save(
             site_plots.budget_figure(c["terms"], c["error_deg"], f"{label}, combined: error terms"),
@@ -512,13 +596,24 @@ def register(sub):
     s = sub.add_parser("wires", help="with the FARO points: wires vs gravity and vs the SMRs")
     s.add_argument("faro", help="FARO export (CAM2 text) or CSV name,x,y,z (mm, z up)")
     s.add_argument("--photos", required=True, help="results.json of `spectrotation string`")
-    s.add_argument("--string", nargs=2, required=True, metavar=("LOW", "HIGH"), help="names of the string end points")
+    s.add_argument(
+        "--string",
+        nargs=2,
+        required=True,
+        metavar=("END1", "END2"),
+        help="names of the FARO points at the string's two ends (either order)",
+    )
     s.add_argument(
         "--smrs", nargs="+", required=True, help="names of the grid SMRs (the first two: the reference pair)"
     )
     s.add_argument("--screen", nargs="*", help="names of other points on the screen (at least one)")
     s.add_argument("--beam-spot", help="name of the FARO point at the beam spot on the grid (checks the hang)")
-    s.add_argument("--point-err-mm", type=float, default=0.02, help="FARO point error per axis (mm)")
+    s.add_argument(
+        "--point-err-mm",
+        type=float,
+        default=0.02,
+        help="FARO point error per axis (mm, default 0.02); a point shot n times uses its scatter / sqrt(n) if larger",
+    )
     s.add_argument("--estimates", help="JSON {term: deg} to replace the site-plan estimates")
     s.add_argument("-o", "--output", default="hang1", help="output folder (default hang1)")
     s.set_defaults(func=cmd_wires)

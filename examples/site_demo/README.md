@@ -37,12 +37,11 @@ check passes: the string ends are equally far from the beam spot.
 Measured terms (photos, FARO points) and the site plan's estimates (marked "estimate").
 
 ## 3. Combine
-`combined/`: **+0.3009 ± 0.0029°** vs gravity.
+`combined/`: **+0.3009 ± 0.0032°** vs gravity.
 
 ![combined](combined/combined_gravity.png)
 
-The two bursts share the FARO string ends, so `combine` treats them as two cameras on one hang: one FARO error, and
-a test that they agree on their photo errors. The terms that do not average down over hangs are listed on their own:
-the lens and row-model terms, the perspective (the string stays on one side of the row) and the SMR points (the
-same points). Both bursts here come from one camera pose, so they really share their perspective too; at the site,
-combine separate cameras and hangs, not repeated bursts.
+The two bursts come from one camera pose and share the FARO string ends. `combine` recognises both: they share the
+FARO string, speckle, perspective and lens errors, so only their own photo scatter averages down, and the combined
+error is that of one burst. At the site, the gain comes from separate hangs (string on alternate sides, camera moved)
+and separate cameras.

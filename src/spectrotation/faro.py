@@ -9,7 +9,8 @@ direction turned back by delta about the screen normal; the wires are perpendicu
     u_wn = rot(n_screen, -delta) u_string,    w = u_wn x n_grid.
 Angles are reported as seen looking along the beam (from the grid toward the screen), counterclockwise positive:
   - theta_gravity: the wires' angle above horizontal (the right-hand end higher is positive);
-  - theta_smr: the wires' angle from the direction SMR a -> SMR b, both projected into the grid plane.
+  - theta_smr: the wires' angle from the line SMR a - SMR b, both projected into the grid plane (the line taken
+    pointing to the right looking along the beam, so the order of the two SMRs does not matter).
 """
 
 from __future__ import annotations
@@ -114,6 +115,8 @@ def wires(string_ends, screen_pts, smr_pts, delta_deg, smr_pair=(0, 1)) -> dict:
     a, b = smr_pair
     ref = S[b] - S[a]
     ref = _unit(ref - (ref @ n_grid) * n_grid)
+    if ref @ right < 0:  # a line: taken pointing right, like the wires
+        ref = -ref
     return dict(
         theta_gravity_deg=_signed(right, w, view),
         theta_smr_deg=_signed(ref, w, view),
@@ -126,9 +129,19 @@ def wires(string_ends, screen_pts, smr_pts, delta_deg, smr_pair=(0, 1)) -> dict:
 
 
 def wires_with_errors(
-    string_ends, screen_pts, smr_pts, delta_deg, delta_err_deg, point_err_mm=0.02, n_mc=2000, smr_pair=(0, 1), seed=0
+    string_ends,
+    screen_pts,
+    smr_pts,
+    delta_deg,
+    delta_err_deg,
+    point_err_mm=0.02,
+    n_mc=2000,
+    smr_pair=(0, 1),
+    seed=0,
+    point_errs=None,
 ) -> dict:
-    """wires() plus Monte Carlo errors: FARO point scatter (point_err_mm per axis) and the photo error, separately.
+    """wires() plus Monte Carlo errors: FARO point scatter (point_err_mm per axis, or per point: point_errs =
+    (string ends, screen points, SMRs), each an array of mm) and the photo error, separately.
     The FARO part is also split into the string-and-screen points and the SMR points (combine needs to know which
     part is shared when several hangs use the same SMR points). screen_pts may repeat the string ends: they are then
     moved together with the ends (one measurement, one draw)."""
@@ -145,14 +158,20 @@ def wires_with_errors(
         int(np.argmin(np.linalg.norm(E - p, axis=1))) if np.linalg.norm(E - p, axis=1).min() < 1e-9 else -1 for p in P
     ]
 
-    def drawn(sd_es, sd_smr):
-        dE = rng.normal(0, sd_es, E.shape)
-        dP = np.array([dE[j] if j >= 0 else rng.normal(0, sd_es, 3) for j in same])
-        return E + dE, P + dP, S + rng.normal(0, sd_smr, S.shape)
+    eE, eP, eS = (
+        (np.full(len(X), float(point_err_mm)) for X in (E, P, S))
+        if point_errs is None
+        else (np.asarray(x, float) for x in point_errs)
+    )
 
-    faro = spread(lambda: wires(*drawn(point_err_mm, point_err_mm), delta_deg, smr_pair))
-    ends_screen = spread(lambda: wires(*drawn(point_err_mm, 0.0), delta_deg, smr_pair))
-    smrs = spread(lambda: wires(*drawn(0.0, point_err_mm), delta_deg, smr_pair))
+    def drawn(on_es, on_smr):
+        dE = rng.normal(0, 1, E.shape) * eE[:, None] * on_es
+        dP = np.array([dE[j] if j >= 0 else rng.normal(0, 1, 3) * eP[i] * on_es for i, j in enumerate(same)])
+        return E + dE, P + dP, S + rng.normal(0, 1, S.shape) * eS[:, None] * on_smr
+
+    faro = spread(lambda: wires(*drawn(1, 1), delta_deg, smr_pair))
+    ends_screen = spread(lambda: wires(*drawn(1, 0), delta_deg, smr_pair))
+    smrs = spread(lambda: wires(*drawn(0, 1), delta_deg, smr_pair))
     photo = spread(lambda: wires(E, P, S, delta_deg + rng.normal(0, delta_err_deg), smr_pair))
     base["errors_deg"] = {
         k: dict(faro_points=faro[k], faro_string_screen=ends_screen[k], faro_smr=smrs[k], photos=photo[k]) for k in keys

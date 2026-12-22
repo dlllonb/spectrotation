@@ -13,7 +13,7 @@ FARO laser tracker measures the string, the screen and the grid's SMRs in 3-D, w
 ```
 conda env create -f environment.yml && conda activate spectrotation    # installs the package too
 pip install -e .[raw]          # instead of the line above: into any Python >= 3.10 environment
-spectrotation demo -o demo     # a synthetic burst with a known answer, and the commands to try on it
+spectrotation demo -o demo     # a synthetic burst with a known answer; prints the commands to run on it
 ```
 For a site without internet, install before you go (or copy the environment with `conda pack`).
 
@@ -30,7 +30,8 @@ The [site guide](docs/site_guide.md) says what to photograph for each step and h
 | 5. Repeat | `spectrotation combine hang*/wires.json -o all` | one number from several hangs and cameras, the scatter test, the total error |
 | Grid settings | `spectrotation encoder faro.csv --encoder encoder.csv` | rotation per setting from the SMRs, and the encoder map |
 
-Camera presets: `--camera eos-rp-50mm` (default) or `eos-rp-16mm`; another camera via `spectrotation lens`.
+Camera presets: `--camera eos-rp-50mm` (default) or `eos-rp-16mm`; another camera via `spectrotation lens`. Give
+`check` and `string` the same `--camera`.
 
 ## Where it stands
 - **Tested:** every command on synthetic bursts with known answers (`pytest`), including bursts with the camera turned

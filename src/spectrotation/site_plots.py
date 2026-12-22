@@ -57,7 +57,10 @@ def string_figure(res, title="String vs wire normal"):
         lit = res.get("lit_photos")
         what = f"row from {res['photos'][i]}, string from {lit[0]}" if lit else f"one photo ({res['photos'][i]})"
         ax.set_title(
-            f"{what.replace('_', ' ')}, as the camera sees it, across stretched", fontsize=10, loc="left", pad=20
+            f"{what.replace('_', ' ')}, face-on, from the camera's side, across stretched",
+            fontsize=10,
+            loc="left",
+            pad=20,
         )
         bx = fig.add_axes([0.66, 0.14, 0.31, 0.7])
         names = list(res["per_photo_deg"])
@@ -87,9 +90,9 @@ def budget_figure(terms: dict, total: float, title: str, target: float | None = 
             ax.barh(n - j, v, color="#9a9a9a" if "estimate" in lab else navy, height=0.6)
         ax.barh(0, total, color=INK, height=0.7)
         ax.text(
-            total,
+            total + 0.02 * max(total, target or 0),
             0,
-            f"  {_deg(total)} deg",
+            f"{_deg(total)} deg",
             va="center",
             fontsize=11,
             zorder=5,
@@ -150,12 +153,12 @@ def encoder_figure(enc, faro_deg, m, flagged=()):
 
 
 def combine_figure(c, label):
-    """Each hang with its own error (photos and FARO points), the combined value and its total error."""
+    """Each burst (grouped by hang) with its own error, the combined value and its total error."""
     import matplotlib.pyplot as plt
 
-    h = c["hangs"]
+    h = c.get("bursts") or [dict(r, hang=i + 1) for i, r in enumerate(c["hangs"])]
     with style.context():
-        fig, ax = plt.subplots(figsize=(6.5, 0.4 * len(h) + 1.8))
+        fig, ax = plt.subplots(figsize=(6.5, 0.4 * len(h) + 1.9))
         y = np.arange(len(h))[::-1] + 1
         ax.axvspan(c["mean_deg"] - c["error_deg"], c["mean_deg"] + c["error_deg"], color="#e6e6e6", lw=0)
         ax.axvline(c["mean_deg"], color=INK, lw=1)
@@ -170,7 +173,9 @@ def combine_figure(c, label):
             lw=1.2,
         )
         ax.set_yticks(y)
-        ax.set_yticklabels([r["label"].replace("_", " ") or str(i + 1) for i, r in enumerate(h)])
-        ax.set_xlabel(f"{label.lower()} (deg)")
-        ax.set_title(f"{label}: {_pm(c['mean_deg'], c['error_deg'])} deg (band: total error)", fontsize=11, loc="left")
+        ax.set_yticklabels(
+            [f"hang {r['hang']}: " + (r["label"].replace("_", " ") or str(i + 1)) for i, r in enumerate(h)]
+        )
+        ax.set_xlabel(f"{label.lower()} (deg); bars: each burst, photos and FARO; band: total error")
+        ax.set_title(f"{label}: {_pm(c['mean_deg'], c['error_deg'])} deg", fontsize=11, loc="left")
     return fig

@@ -1,6 +1,6 @@
 {
  "string_vs_wire_normal_deg": 0.015847568851212242,
- "error_deg": 0.002219221278692214,
+ "error_deg": 0.0022185727226408662,
  "error_unknown_terms": [],
  "terms_deg": {
   "photos": 0.0008868712322254608,
@@ -9,7 +9,7 @@
   "perspective": 0.0005945349276696991,
   "lens": 0.00024718974630033846,
   "row_model": 0.00019580154931469682,
-  "string_tracer": 0.00036251382077526727,
+  "string_tracer": 0.00035852212218897075,
   "row_screen": 0.0004976475476241322
  },
  "per_photo_deg": {
@@ -36,6 +36,11 @@
   "along_rms_px": 1.8853462120194115,
   "across_rms_px": 0.6234048265091194,
   "string_offset_px": 3.2900926492249396,
+  "string_side": -1,
+  "glare_px": [
+   2289.0,
+   3232.3
+  ],
   "static_px": 0.21615628471630388,
   "camera_tilt_deg": [
    17.362952801004884,

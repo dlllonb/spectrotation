@@ -1,44 +1,48 @@
 {
  "wires": {
-  "theta_gravity_deg": 0.30090735613266617,
-  "theta_smr_deg": 0.300907354038574,
+  "theta_gravity_deg": 0.3009072978209941,
+  "theta_smr_deg": 0.30090729572690195,
   "smr_pair": [
    0,
    1
   ],
   "wire_direction": [
-   0.9996454570053649,
-   0.026103338147549827,
-   0.005251288041029258
+   0.999645457010336,
+   0.026103338161894418,
+   0.005251287023411827
   ],
   "wire_normal_on_screen": [
-   -0.005020289811253402,
-   -0.008907046609322025,
-   0.9999477292393391
+   -0.0050202887941302185,
+   -0.008907046573850688,
+   0.9999477292447615
   ],
   "grid_normal_vs_horizontal_deg": 0.8000001960456854,
   "screen_normal_vs_horizontal_deg": 0.5000002093234109,
   "errors_deg": {
    "theta_gravity_deg": {
-    "faro_points": 0.0005049156630776922,
-    "faro_string_screen": 0.0004990617343108235,
-    "faro_smr": 2.0581857994610386e-05,
-    "photos": 0.002080878186531373,
+    "faro_points": 0.0005049156630776327,
+    "faro_string_screen": 0.0004990617343111408,
+    "faro_smr": 2.0581857973717142e-05,
+    "photos": 0.0020808227457564618,
     "photos_parts": {
-     "independent": 0.00011849298074118073,
-     "perspective": 0.0019979533505760016,
-     "common": 0.0005693819891946825
+     "burst": 0.00011850874483203368,
+     "speckle": 0.0,
+     "perspective": 0.001997912036756146,
+     "lens": 0.0005693208192412799,
+     "row": 5.242319549933563e-07
     }
    },
    "theta_smr_deg": {
-    "faro_points": 0.0032739933703611083,
-    "faro_string_screen": 0.0005022126402425626,
-    "faro_smr": 0.0031423551098802506,
-    "photos": 0.0022010180450020476,
+    "faro_points": 0.0032739933703595002,
+    "faro_string_screen": 0.0005022126402435626,
+    "faro_smr": 0.0031423551098803855,
+    "photos": 0.0022009594033444734,
     "photos_parts": {
-     "independent": 0.0001253341932773857,
-     "perspective": 0.0021133055294410823,
-     "common": 0.0006022553558532211
+     "burst": 0.00012535086751072215,
+     "speckle": 0.0,
+     "perspective": 0.002113261830360734,
+     "lens": 0.0006021906542420747,
+     "row": 5.544985766948772e-07
     }
    }
   }
@@ -84,11 +88,28 @@
    950.4432
   ]
  ],
- "string_side": -1,
+ "string_side": 1,
+ "camera_id": "synthetic 4000",
+ "glare_px": [
+  1200.0,
+  1800.0
+ ],
+ "point_err_mm": {
+  "string_low": 0.02,
+  "string_high": 0.02,
+  "screen1": 0.02,
+  "screen2": 0.02,
+  "screen3": 0.02,
+  "screen4": 0.02,
+  "grid1": 0.02,
+  "grid2": 0.02,
+  "grid3": 0.02,
+  "grid4": 0.02
+ },
  "theta_gravity_budget": {
   "terms": {
-   "photos (string vs wire normal)": 0.002080878186531373,
-   "FARO points": 0.0005049156630776922,
+   "string vs wire normal (all photo terms)": 0.0020808227457564618,
+   "FARO points": 0.0005049156630776327,
    "string sag (estimate)": 0.0015,
    "FARO level (estimate)": 0.001,
    "drift (estimate)": 0.001,
@@ -96,12 +117,12 @@
    "beam vs rotation axis (estimate)": 0.0006,
    "string standoff (estimate)": 0.0005
   },
-  "total": 0.0031756879339763975
+  "total": 0.003175651606533466
  },
  "theta_smr_budget": {
   "terms": {
-   "photos (string vs wire normal)": 0.0022010180450020476,
-   "FARO points": 0.0032739933703611083,
+   "string vs wire normal (all photo terms)": 0.0022009594033444734,
+   "FARO points": 0.0032739933703595002,
    "string sag (estimate)": 0.0015,
    "drift (estimate)": 0.001,
    "screen flatness (estimate)": 0.0008,
@@ -109,7 +130,7 @@
    "string standoff (estimate)": 0.0005,
    "SMR seating (estimate)": 0.0017
   },
-  "total": 0.004790982469556023
+  "total": 0.0047909555293624275
  },
  "beam_spot_check": {
   "r1_mm": 4305.7615425740905,

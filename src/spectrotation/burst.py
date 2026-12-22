@@ -56,6 +56,16 @@ class PhotoData:
     plane: object | None = None
 
 
+GLARE_MASK = 0.6  # mask radius around the zero-order glare, in spot spacings (its halo is wider than a spot's)
+
+
+def _mask(rw):
+    """Where the string tracer must not look: around each spot (saturated ones wider) and around the glare."""
+    xy = np.vstack([rw.xy[rw.good], np.asarray(rw.glare, float)[None, :]])
+    r = np.append(np.where(rw.sat[rw.good] > 0, 0.45, 0.32), GLARE_MASK) * rw.spacing
+    return xy, r
+
+
 def extract(paths, marks: Marks, camera: Camera, laser="green", log=print) -> list[PhotoData]:
     """The slow part: spots, glare, string chunks (and the rectangle edges) in every photo."""
     out = []
@@ -64,10 +74,8 @@ def extract(paths, marks: Marks, camera: Camera, laser="green", log=print) -> li
         size = (ph.rgb.shape[1], ph.rgb.shape[0])
         rw = measure_row(ph, marks.zero_order, marks.row_point, laser)
         # mask around each spot along the string: saturated spots have wide halos (the 12-17 values)
-        spot_r = np.where(rw.sat[rw.good] > 0, 0.45, 0.32) * rw.spacing
-        tr = (
-            strings.trace(ph, marks.string[0], marks.string[1], rw.xy[rw.good], spot_r=spot_r) if marks.string else None
-        )
+        mxy, mr = _mask(rw)
+        tr = strings.trace(ph, marks.string[0], marks.string[1], mxy, spot_r=mr) if marks.string else None
         pl = (
             rectify.plane_from_rectangles(ph, camera, marks.rectangles, marks.rectangle_tolerance_deg)
             if marks.rectangles
@@ -92,8 +100,7 @@ def extract_split(dark_paths, lit_paths, marks: Marks, camera: Camera, laser="gr
         dark.append(PhotoData(ph.name, (ph.rgb.shape[1], ph.rgb.shape[0]), rw, None, None))
         del ph
     ref = max(dark, key=lambda d: int(d.row.good.sum())).row
-    mask_xy = ref.xy[ref.good]
-    mask_r = np.where(ref.sat[ref.good] > 0, 0.45, 0.32) * ref.spacing
+    mask_xy, mask_r = _mask(ref)
     lit = []
     for p in lit_paths:
         ph = load(p)
@@ -151,7 +158,11 @@ def _pose_check(dark, lit, value):
     )
     # sign: a turn of the camera between the sets adds to the string angle one for one, with the opposite sign
     return [("bad" if bad else "ok", msg)], dict(
-        turn_deg=turn, turn_err_deg=err, glare_shift_px=shift, corrected_deg=value + turn
+        turn_deg=turn,
+        turn_err_deg=err,
+        lit_sem_deg=float(sd_l / np.sqrt(len(al))),
+        glare_shift_px=shift,
+        corrected_deg=value + turn,
     )
 
 
@@ -402,22 +413,31 @@ def analyse(data, camera, gate_px=GATES[1], lit=None, clicked=None, planes=None)
             variants["every spot kept (row screen off)"] = float("nan")
     terms["row_screen"] = float(np.ptp(screen) / 2)
     pc = []
-    if split is not None:  # a turn of the camera between the dark and lit frames enters one for one: its measured
-        # value and error are the term (a turn too large is flagged bad by the check)
+    if split is not None:  # a turn of the camera between the dark and lit frames enters one for one. The term: how well
+        # the lit frames fix the pose (their row's sem; the dark rows' sem is in the photos term already) and any
+        # turn beyond the noise (a turn too large is flagged bad by the check)
         pc, split["pose"] = _pose_check(data, lit, S["value"])
         pose = split["pose"]
         terms["camera pose, dark vs lit frames"] = (
-            float(np.hypot(pose["turn_deg"], pose["turn_err_deg"])) if pose else float("nan")
+            float(np.sqrt(max(pose["turn_deg"] ** 2 - pose["turn_err_deg"] ** 2, 0.0) + pose["lit_sem_deg"] ** 2))
+            if pose
+            else float("nan")
         )
     tot = float(np.sqrt(np.nansum(np.array(list(terms.values())) ** 2)))
     chord = _summary(base, "vs_chord")
     fits = [r["fit"] for r in base]
+    off = float(np.mean([np.mean([r["ch"][c]["offset_px"] for c in r["ch"]]) for r in base if r["ch"]]))
+    nn = np.mean([f.n for f in fits], 0)
     geo = dict(
         psi_deg=float(np.mean([f.psi_deg for f in fits])),
         psi_sd=float(np.std([f.psi_deg for f in fits], ddof=1)) if len(fits) > 1 else 0.0,
         along_rms_px=float(np.mean([f.rms_along for f in fits])),
         across_rms_px=float(np.mean([f.rms_across for f in fits])),
-        string_offset_px=float(np.mean([np.mean([r["ch"][c]["offset_px"] for c in r["ch"]]) for r in base if r["ch"]])),
+        string_offset_px=off,
+        # which side of the row the string is on as seen in the upright photo (+1: right of a vertical row, below a
+        # horizontal one), independent of the fit's own sign choice; combine uses it for the perspective term
+        string_side=int(np.sign(off * nn[np.argmax(np.abs(nn))])) if np.isfinite(off) else 0,
+        glare_px=np.mean([d.row.glare for d in data], 0).round(1).tolist(),
         static_px=sig_static,
         camera_tilt_deg=list(planes[0].tilt_deg) if planes else None,
         q=float(np.mean([f.params[4] for f in fits])),
@@ -782,8 +802,8 @@ def quick_check(photo, marks, camera, laser="green", overlay=None) -> list:
     )
     s_pts = None
     if marks.string:
-        spot_r = np.where(rw.sat[rw.good] > 0, 0.45, 0.32) * rw.spacing
-        tr = strings.trace(ph, marks.string[0], marks.string[1], rw.xy[rw.good], spot_r=spot_r)
+        mxy, mr = _mask(rw)
+        tr = strings.trace(ph, marks.string[0], marks.string[1], mxy, spot_r=mr)
         g = tr.ch.get("G", {})
         nrm = np.array([-tr.d[1], tr.d[0]])
         if len(g.get("t", [])) >= 10:

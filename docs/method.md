@@ -33,7 +33,7 @@
 ## Error terms of one burst (each in the budget figure)
 | Term | How it is found |
 |---|---|
-| photos | scatter between photos / √n (split bursts: row and string scatter, each / √n, added in quadrature) |
+| photos | scatter between photos / √n (split bursts: row and string scatter, each / √n, added in quadrature); `wires` calls the whole photo error "string vs wire normal (all photo terms)" |
 | colour channels | spread of the R, G, B results (each channel is a separate trace of the string) |
 | speckle | the spot pattern's texture that repeats in every photo at this camera pose (it does not average down): its size from the burst-mean residuals, carried to the row direction |
 | perspective | the screen normal moved by its error (from the square's edges, Monte Carlo), about each axis |
@@ -41,12 +41,12 @@
 | row model | one q for the whole burst (its mean) instead of a free q per photo, and only the inner 15 orders, vs the full fit |
 | string tracer | three gate widths around the burst line |
 | row screen | the off-row cut at 4 × and 10 × the robust rms instead of 6 × |
-| camera pose (split bursts) | the turn measured between the dark and lit frames, with its error, in quadrature |
+| camera pose (split bursts) | how well the lit frames fix the pose (their row's scatter / √n), plus any measured dark-vs-lit turn beyond its noise |
 
 A term that cannot be found (no square and no typed tilt, no row in the lit frames) is reported as unknown and the
 checks say the error is incomplete. A camera without lens distortion set gets a warning: its lens term is 0.
 
-Then `wires` adds the FARO point scatter (Monte Carlo on every point; each string end is drawn once, though it
+Then `wires` adds the FARO point scatter (Monte Carlo on every point, each with its own error; each string end is drawn once, though it
 serves both the string and the screen plane) and the site-plan estimates for what one burst cannot see: string sag,
 FARO level, drift, screen flatness, beam vs rotation axis, string standoff (and SMR seating for the SMR angle). The
 estimates come from the 12-14 and 12-17 data; replace them with `--estimates` when measured.
@@ -65,14 +65,13 @@ w     = u_wn × n_grid                        wire direction (n_grid from the SM
 - Image coordinates are upright (as the camera displays the photo): x to the right, y down.
 
 ## Combining (`combine`)
-Two cameras on one hang share the FARO string: they are averaged first, with one FARO error, and compared on their
-photo errors. Hangs are then averaged with the errors that change from hang to hang (photos, colour channels,
-speckle, string tracer, the FARO string and screen points); if they scatter more than these errors
-(χ²/ndf > 1), the error is scaled up by √(χ²/ndf), never down. Errors that are the same for every hang are added
-once, not averaged down:
-- lens, row model and row screen (one camera, one row);
-- perspective, unless the string was hung on both sides of the row (its first order then cancels);
-- the FARO SMR points, when every hang uses the same SMR points;
-- the site-plan estimates.
+Each burst's error is split by what it is shared with: the burst alone (photos, colour channels, string tracer, camera
+pose in split bursts); its camera pose (speckle; same camera, zero order within 5 px); its camera (lens; perspective,
+signed by the side of the row the string is on, as seen in the upright photo); every burst (row model, row screen);
+its hang (FARO string and screen points); the SMR points (when the hangs share them). The covariance between bursts
+follows, and the mean is weighted by it (the weights do not lean on the perspective's sign; the error does, so the
+perspective cancels only as far as the sides balance). Each part's share of the error is listed. χ² over all bursts,
+and between cameras on one hang, tests the errors; if χ²/ndf > 1 the error is scaled up by √(χ²/ndf), never down. The
+site-plan estimates are the same for every burst and are added once.
 
 The earlier 12-10 method (ChArUco calibration, grid angle vs a chord) is described in [earlier_method.md](earlier_method.md).

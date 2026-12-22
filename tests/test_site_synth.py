@@ -147,43 +147,138 @@ def test_combine_two_cameras_share_the_faro_error(tmp_path):
     assert far["scale"] > 5
 
 
+def _wires_file(path, v, ends, side=1, smr=None, camera="cam A", glare=(100.0, 200.0), parts=None, ss=0.001, smr_e=0.0):
+    parts = parts or dict(burst=0.001, speckle=0.0, perspective=0.0, lens=0.0, row=0.0)
+    ph = float(np.sqrt(sum(x**2 for x in parts.values())))
+    e = dict(
+        photos=ph, faro_points=float(np.hypot(ss, smr_e)), faro_string_screen=ss, faro_smr=smr_e, photos_parts=parts
+    )
+    w = dict(
+        wires=dict(theta_gravity_deg=v, errors_deg=dict(theta_gravity_deg=e)),
+        theta_gravity_budget=dict(terms={}),
+        string_ends_mm=ends,
+        smr_mm=smr or [[0, 0, 0], [500, 0, 0], [500, 0, 500]],
+        string_side=side,
+        camera_id=camera,
+        glare_px=list(glare),
+    )
+    path.write_text(json.dumps(w))
+    return path
+
+
 def test_combine_keeps_shared_errors(tmp_path):
-    """Errors that are the same for every hang (lens, row model, the SMR points when every hang uses the same ones,
-    the perspective when the string stays on one side) are added once, not averaged down over the hangs."""
+    """Errors shared between bursts are not averaged down: speckle at one camera pose, lens per camera, the row
+    terms always, the SMR points when the same, the perspective per camera with the sign of the string's side."""
     from spectrotation.site_cli import combine
 
-    def put(name, v, ends, side, smr):
-        e = dict(
-            photos=0.0015,
-            faro_points=0.003,
-            faro_string_screen=0.001,
-            faro_smr=float(np.sqrt(0.003**2 - 0.001**2)),
-            photos_parts=dict(independent=0.001, perspective=0.001, common=0.0005),
-        )
-        w = dict(
-            wires=dict(theta_gravity_deg=v, errors_deg=dict(theta_gravity_deg=e)),
-            theta_gravity_budget=dict(terms={}),
-            string_ends_mm=ends,
-            smr_mm=smr,
-            string_side=side,
-        )
-        f = tmp_path / name
-        f.write_text(json.dumps(w))
-        return f
+    parts = dict(burst=0.001, speckle=0.0015, perspective=0.002, lens=0.0005, row=0.0003)
+    hangs = [[[0, k, 0], [4000, k, 10]] for k in range(10)]
+    # 4 hangs, the camera never moved, the string always on one side: only the burst and FARO-string parts average
+    c = combine([_wires_file(tmp_path / f"a{k}.json", 0.3, hangs[k], parts=parts, smr_e=0.003) for k in range(4)])
+    t = c["terms"]
+    assert t["speckle (per camera pose)"] == pytest.approx(0.0015)
+    assert t["perspective (per camera)"] == pytest.approx(0.002)
+    assert t["lens (per camera)"] == pytest.approx(0.0005)
+    assert t["row model and row screen"] == pytest.approx(0.0003)
+    assert t["FARO SMR points"] == pytest.approx(0.003)
+    assert t["photos, each burst"] == pytest.approx(0.0005)
+    assert t["FARO string and screen points"] == pytest.approx(0.0005)
+    # the camera moved between hangs (speckle averages), the string on alternate sides (the perspective cancels)
+    c = combine(
+        [
+            _wires_file(tmp_path / f"b{k}.json", 0.3, hangs[k], side=(-1) ** k, glare=(100 + 50 * k, 200), parts=parts)
+            for k in range(4)
+        ]
+    )
+    assert c["terms"]["speckle (per camera pose)"] == pytest.approx(0.00075)
+    assert "perspective (per camera)" not in c["terms"]
+    # 9 hangs on one side, 1 on the other: the perspective cancels only by the signed sum, 8/10 of it is left
+    c = combine(
+        [
+            _wires_file(
+                tmp_path / f"c{k}.json", 0.3, hangs[k], side=1 if k else -1, glare=(100 + 50 * k, 200), parts=parts
+            )
+            for k in range(10)
+        ]
+    )
+    assert c["terms"]["perspective (per camera)"] == pytest.approx(0.0016, rel=1e-6)
 
-    smr = [[0, 0, 0], [500, 0, 0], [500, 0, 500], [0, 0, 500]]
-    hangs = [[[0, k, 0], [4000, k, 10]] for k in range(4)]
-    one_side = combine([put(f"h{k}.json", 0.300, hangs[k], 1, smr) for k in range(4)])
-    t = one_side["terms"]
-    assert t["FARO SMR points (same points each hang)"] == pytest.approx(np.sqrt(0.003**2 - 0.001**2))
-    assert t["photos: lens, row model, row screen (same each hang)"] == pytest.approx(0.0005)
-    assert t["photos: perspective (string on one side of the row)"] == pytest.approx(0.001)
-    assert one_side["stat_deg"] == pytest.approx(np.hypot(0.001, 0.001) / 2)
-    # the string on both sides: the perspective averages down; SMRs re-measured each hang: they average down too
-    moved = [[[x + k, y, z] for x, y, z in smr] for k in range(4)]
-    both = combine([put(f"g{k}.json", 0.300, hangs[k], (-1) ** k, moved[k]) for k in range(4)])
-    assert set(both["terms"]) == {"hangs (4, scatter-checked)", "photos: lens, row model, row screen (same each hang)"}
-    assert both["stat_deg"] == pytest.approx(np.sqrt(0.001**2 + 0.001**2 + 0.001**2 + 0.003**2 - 0.001**2) / 2)
+
+def test_combine_two_cameras_and_repeated_bursts(tmp_path):
+    """Two cameras on one hang: their lens and perspective differ, so those average; the FARO string is shared.
+    Two bursts from one camera pose: they share everything but the burst part."""
+    from spectrotation.site_cli import combine
+
+    parts = dict(burst=0.0005, speckle=0.0, perspective=0.001, lens=0.003, row=0.0)
+    ends = [[0, 0, 0], [4000, 0, 10]]
+    two = combine(
+        [
+            _wires_file(tmp_path / "a.json", 0.300, ends, camera="cam A", parts=parts),
+            _wires_file(tmp_path / "b.json", 0.300, ends, camera="cam B", glare=(900, 50), parts=parts),
+        ]
+    )
+    assert two["terms"]["lens (per camera)"] == pytest.approx(0.003 / np.sqrt(2))
+    assert two["terms"]["FARO string and screen points"] == pytest.approx(0.001)
+    assert two["camera_ndf"] == 1 and two["scale"] == 1.0
+    # the cameras 1.5 sigma apart on their full errors (lens included): not a failed test
+    sd = np.sqrt(2) * np.sqrt(sum(x**2 for x in parts.values()))
+    off = combine(
+        [
+            _wires_file(tmp_path / "c.json", 0.300, ends, camera="cam A", parts=parts),
+            _wires_file(tmp_path / "d.json", 0.300 + 1.5 * sd, ends, camera="cam B", glare=(900, 50), parts=parts),
+        ]
+    )
+    assert off["camera_chi2"] == pytest.approx(2.25, rel=1e-6)
+    same = combine(
+        [
+            _wires_file(tmp_path / "e.json", 0.300, ends, parts=parts),
+            _wires_file(tmp_path / "f.json", 0.300, ends, parts=parts),
+        ]
+    )
+    assert same["terms"]["perspective (per camera)"] == pytest.approx(0.001)
+    assert same["terms"]["lens (per camera)"] == pytest.approx(0.003)
+    assert same["terms"]["photos, each burst"] == pytest.approx(0.0005 / np.sqrt(2))
+    # shared errors of slightly different size must not be 'cancelled' by weights of opposite sign
+    p2 = dict(parts, perspective=0.00105)
+    near = combine(
+        [
+            _wires_file(tmp_path / "g.json", 0.300, ends, parts=parts),
+            _wires_file(tmp_path / "h.json", 0.301, ends, parts=p2),
+        ]
+    )
+    assert all(0 < w < 1 for w in near["weights"].values())
+    assert near["terms"]["perspective (per camera)"] == pytest.approx(0.001025, rel=1e-3)
+
+
+def test_combine_one_burst_is_its_own_budget(tmp_path):
+    from spectrotation.site_cli import combine
+
+    parts = dict(burst=0.001, speckle=0.0015, perspective=0.002, lens=0.0005, row=0.0003)
+    c = combine([_wires_file(tmp_path / "a.json", 0.3, [[0, 0, 0], [4000, 0, 10]], parts=parts, smr_e=0.002)])
+    assert c["stat_deg"] == pytest.approx(np.sqrt(sum(x**2 for x in parts.values()) + 0.001**2 + 0.002**2))
+
+
+def test_smr_order_does_not_matter(site):
+    out, truth, res = site
+    pts = faro.read_points(out / "faro.csv")
+    smr = [pts[f"grid{i}"].xyz for i in range(1, 5)]
+    ends = [pts["string_low"].xyz, pts["string_high"].xyz]
+    screen = [pts[f"screen{i}"].xyz for i in range(1, 5)] + ends
+    a = faro.wires(ends, screen, smr, res["string_vs_wire_normal_deg"])
+    b = faro.wires(ends, screen, [smr[1], smr[0]] + smr[2:], res["string_vs_wire_normal_deg"])
+    assert a["theta_smr_deg"] == pytest.approx(b["theta_smr_deg"], abs=1e-12)
+
+
+def test_unknown_estimate_name_is_refused(tmp_path):
+    from spectrotation.site_cli import ESTIMATES_GRAVITY, _est
+
+    f = tmp_path / "e.json"
+    f.write_text(json.dumps({"string sagg": 0.001}))
+    with pytest.raises(ValueError, match="unknown"):
+        _est(f, ESTIMATES_GRAVITY)
+    f.write_text(json.dumps({"string sag": 0.0008, "SMR seating": 0.001}))
+    est = _est(f, ESTIMATES_GRAVITY)
+    assert est["string sag"] == 0.0008 and "SMR seating" not in est
 
 
 def test_line_angles_wrap():
