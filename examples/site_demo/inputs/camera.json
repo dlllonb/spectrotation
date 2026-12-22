@@ -1,0 +1,9 @@
+{
+ "f_px": 4000.0,
+ "k1": 0.04,
+ "k2": 0.0,
+ "cx": null,
+ "cy": null,
+ "k1_err": 0.1,
+ "name": "synthetic"
+}

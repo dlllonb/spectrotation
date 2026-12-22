@@ -1,0 +1,66 @@
+{
+ "theta_gravity_deg": {
+  "key": "theta_gravity_deg",
+  "mean_deg": 0.300511757612804,
+  "error_deg": 0.002826133323347387,
+  "stat_deg": 0.001577031883423587,
+  "scale": 1.0,
+  "chi2": 0.0,
+  "ndf": 0,
+  "camera_chi2": 1.3812764061219116e-05,
+  "camera_ndf": 1,
+  "hangs": [
+   {
+    "files": [
+     "burst1/wires.json",
+     "burst2/wires.json"
+    ],
+    "label": "burst1 + burst2",
+    "value_deg": 0.300511757612804,
+    "error_deg": 0.001577031883423587,
+    "cameras": 2
+   }
+  ],
+  "terms": {
+   "hangs (1, scatter-checked)": 0.001577031883423587,
+   "string sag (estimate)": 0.0015,
+   "FARO level (estimate)": 0.001,
+   "drift (estimate)": 0.001,
+   "screen flatness (estimate)": 0.0008,
+   "beam vs rotation axis (estimate)": 0.0006,
+   "string standoff (estimate)": 0.0005
+  }
+ },
+ "theta_smr_deg": {
+  "key": "theta_smr_deg",
+  "mean_deg": 0.3005117555187119,
+  "error_deg": 0.004478318370318839,
+  "stat_deg": 0.003558839055919105,
+  "scale": 1.0,
+  "chi2": 0.0,
+  "ndf": 0,
+  "camera_chi2": 1.321745843382899e-05,
+  "camera_ndf": 1,
+  "hangs": [
+   {
+    "files": [
+     "burst1/wires.json",
+     "burst2/wires.json"
+    ],
+    "label": "burst1 + burst2",
+    "value_deg": 0.3005117555187119,
+    "error_deg": 0.003558839055919105,
+    "cameras": 2
+   }
+  ],
+  "terms": {
+   "hangs (1, scatter-checked)": 0.003558839055919105,
+   "string sag (estimate)": 0.0015,
+   "drift (estimate)": 0.001,
+   "screen flatness (estimate)": 0.0008,
+   "beam vs rotation axis (estimate)": 0.0006,
+   "string standoff (estimate)": 0.0005,
+   "SMR seating (estimate)": 0.0017
+  }
+ }
+}

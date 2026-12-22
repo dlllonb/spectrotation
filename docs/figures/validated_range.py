@@ -109,7 +109,7 @@ def plot():
         failed = [x for x in rows if x["case"] == case and "pull" not in x]
         for x in failed:
             v = x["value"][0] if isinstance(x["value"], list) else x["value"]
-            ax.plot(v, 0, "x", ms=8, color="#c23b22")
+            ax.plot(v, 3.8, "x", ms=8, color="#c23b22")
         ax.set_xlabel(case.replace("camera tilt (deg)", "camera tilt (deg, larger of two)"))
         ax.set_ylim(-4.5, 4.5)
         ax2 = ax.twinx()
@@ -117,7 +117,7 @@ def plot():
         ax2.plot(
             ux, [1e3 * np.mean([x["err"] for x, v in zip(r, xs) if v == u]) for u in ux], "-", color="#9a9a9a", lw=1.2
         )
-        ax2.set_ylim(0, 8)
+        ax2.set_ylim(0, max(8.0, 1.1e3 * max(x["err"] for x in r)))
         ax2.tick_params(colors="#9a9a9a", labelsize=8)
         if ax in (axs[0, 3], axs[1, 2]):
             ax2.set_ylabel("error (mdeg, grey line)", color="#9a9a9a")
@@ -127,14 +127,15 @@ def plot():
     axs.flat[-1].text(
         0,
         0.8,
-        "filled: checks ok\nopen: a check warns\nred: a check says bad\nx: the run failed\n"
+        "filled: checks ok\nopen: a check warns\nred: a check says bad\n"
+        "x (top): stopped with a clear\n   error (string hidden)\n"
         "grey band: pull within 2\n3 seeds per value, 5 photos\n(except photos per burst)",
         fontsize=10,
         va="top",
         transform=axs.flat[-1].transAxes,
     )
     fig.suptitle("Synthetic bursts: the result stays within its error across these set-ups", fontsize=13)
-    fig.text(0.99, 0.005, "docs/figures/validated_range.py", ha="right", fontsize=7, color="#9a9a9a")
+    fig.text(0.99, 0.005, "made by the validated range script in docs/figures", ha="right", fontsize=7, color="#9a9a9a")
     fig.tight_layout(rect=(0, 0.02, 1, 0.96))
     fig.savefig(HERE / "validated_range.png", dpi=110)
 

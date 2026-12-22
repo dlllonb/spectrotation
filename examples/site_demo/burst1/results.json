@@ -1,0 +1,97 @@
+{
+ "string_vs_wire_normal_deg": 0.019482885789463174,
+ "error_deg": 0.002067612104878679,
+ "error_unknown_terms": [],
+ "terms_deg": {
+  "photos": 0.00010733508411256358,
+  "colour_channels": 1.2727542900562583e-05,
+  "speckle": 4.621502627011568e-05,
+  "perspective": 0.002061231897263577,
+  "lens": 0.00010989754017025691,
+  "row_model": 2.1137013168328472e-05,
+  "string_tracer": 0.0,
+  "row_screen": 0.0
+ },
+ "per_photo_deg": {
+  "SYN_0001": 0.019561315571041654,
+  "SYN_0002": 0.01915422786336488,
+  "SYN_0003": 0.019654201683785805,
+  "SYN_0004": 0.01972702024187097,
+  "SYN_0005": 0.01931766358725256
+ },
+ "channels_deg": {
+  "R": 0.01948076594013242,
+  "G": 0.019496540158435337,
+  "B": 0.019471351269821757
+ },
+ "vs_same_span_chord_deg": 0.017352911359161755,
+ "geometry": {
+  "psi_deg": 0.10001893775325446,
+  "psi_sd": 0.003249916771569098,
+  "along_rms_px": 0.018896806528492162,
+  "across_rms_px": 0.02021023317930688,
+  "string_offset_px": -31.812604337189782,
+  "static_px": 0.004093969435048869,
+  "camera_tilt_deg": [
+   8.004669202648744,
+   3.8408462908288232
+  ],
+  "q": 0.025798378690560196,
+  "R0_px": 5055.817868880533
+ },
+ "checks": [
+  [
+   "ok",
+   "0 % of the spots saturated"
+  ],
+  [
+   "ok",
+   "zero order (glare) found in every photo"
+  ],
+  [
+   "ok",
+   "string 32 px from the row"
+  ],
+  [
+   "ok",
+   "row direction steady to 0.0003 deg between photos"
+  ],
+  [
+   "ok",
+   "string angle scatter 0.0002 deg per photo"
+  ],
+  [
+   "warn",
+   "camera 8.0 / 3.8 deg off square to the screen: corrected, but square it up if you can"
+  ],
+  [
+   "ok",
+   "beam tilt psi 0.100 deg (row curvature)"
+  ],
+  [
+   "ok",
+   "row model fits to 0.0 px rms along the row"
+  ]
+ ],
+ "variants_deg": {},
+ "split": null,
+ "sign": "counterclockwise from the wire normal to the string, as seen from the camera (facing the screen)",
+ "fallbacks": {
+  "string_clicked": false,
+  "tilt_typed": null
+ },
+ "camera": {
+  "f_px": 4000.0,
+  "k1": 0.04,
+  "k2": 0.0,
+  "name": "synthetic"
+ },
+ "photos": [
+  "SYN_0001",
+  "SYN_0002",
+  "SYN_0003",
+  "SYN_0004",
+  "SYN_0005"
+ ],
+ "mode": "same photos: row and string in every photo"
+}

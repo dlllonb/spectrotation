@@ -252,8 +252,13 @@ def cmd_combine(a):
         res[key] = c
         p = 1 - __import__("scipy.stats", fromlist=["chi2"]).chi2.cdf(c["chi2"], c["ndf"]) if c["ndf"] else float("nan")
         print(
-            f"{label}: {c['mean_deg']:+.4f} +- {c['error_deg']:.4f} deg from {len(c['hangs'])} hangs "
-            f"(scatter chi2 {c['chi2']:.1f} for {c['ndf']}, p = {p:.2f}"
+            f"{label}: {c['mean_deg']:+.4f} +- {c['error_deg']:.4f} deg from {len(c['hangs'])} hang"
+            + ("s " if len(c["hangs"]) > 1 else " ")
+            + (
+                f"(scatter chi2 {c['chi2']:.1f} for {c['ndf']}, p = {p:.2f}"
+                if c["ndf"]
+                else "(one hang: no scatter test"
+            )
             + (f"; hangs scatter more than their errors: error scaled x{c['scale']:.2f})" if c["scale"] > 1 else ")")
         )
         if c["camera_ndf"]:
@@ -386,7 +391,7 @@ def cmd_demo(a):
     from . import synth
 
     out = Path(a.output)
-    t = synth.make_burst(out, n_photos=a.n)
+    t = synth.make_burst(out, n_photos=a.n, seed=a.seed)
     print(f"wrote a synthetic burst to {out} (true answers in truth.json). Try:")
     print(f"  spectrotation string {out}/SYN_*.png --marks {out}/marks.json --camera {out}/camera.json -o {out}/hang1")
     print(f"  spectrotation wires {out}/faro.csv --photos {out}/hang1/results.json --string string_low string_high \\")
@@ -486,5 +491,11 @@ def register(sub):
     s.set_defaults(func=cmd_lens)
     s = sub.add_parser("demo", help="write a synthetic burst with a known answer, to try the commands")
     s.add_argument("-n", type=int, default=5, help="number of photos (default 5)")
+    s.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="noise seed: another seed gives a second burst of the same hang (as a second camera would)",
+    )
     s.add_argument("-o", "--output", default="demo", help="output folder (default demo)")
     s.set_defaults(func=cmd_demo)

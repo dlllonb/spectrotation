@@ -116,7 +116,8 @@ Re-hang the string 5 times (different people, alternate sides of the row), movin
 spectrotation combine hang*/wires.json -o all
 ```
 Two cameras on the same hang are recognised from their shared FARO string ends: they are averaged first and compared
-on their photo errors. The hangs must agree within their errors; if they do not, the error is scaled up (never down)
+on their photo errors. Give `combine` one burst per camera per hang: repeated bursts from one camera pose share
+their perspective, speckle and lens errors, and would be averaged as if they did not. The hangs must agree within their errors; if they do not, the error is scaled up (never down)
 and the printout says so.
 
 ## 6. Grid settings and the encoder
